@@ -1,0 +1,6 @@
+{
+  "name": "الأهلي المصري — بوابة الجماهير",
+  "description": "تطبيق عربي متكامل لمتابعة أخبار النادي الأهلي المصري، ترتيب الدوري، المباريات القادمة والسابقة، وحكايات من أرشيف القلعة الحمراء.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

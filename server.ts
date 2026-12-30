@@ -1,0 +1,4171 @@
+import 'dotenv/config';
+import express, {Request, Response} from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+function createArticleId(sourceUrl: string, title: string): string {
+  const hash = crypto
+    .createHash('sha256')
+    .update(`${sourceUrl}|${title}`)
+    .digest('hex')
+    .slice(0, 16);
+  return `live-${hash}`;
+}
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === 'production';
+
+const FETCH_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'ar-EG,ar;q=0.9,en;q=0.8',
+};
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+// ============================================================
+// Types
+// ============================================================
+interface LiveNewsArticle {
+  id: string;
+  title: string;
+  excerpt: string;
+  category: 'الفريق الأول' | 'أفريقيا' | 'ألعاب الصالات' | 'بيانات رسمية';
+  dateLabel: string;
+  publishedAt: string;
+  readTimeMinutes: number;
+  author: string;
+  sourceName: string;
+  sourceUrl: string;
+  image?: string;
+  imageAlt?: string;
+  videoId?: string;
+  videoEmbedUrl?: string;
+  videoSourceLabel?: string;
+  featured?: boolean;
+  isLive: boolean;
+  body: string[];
+}
+
+interface NewsCache {
+  articles: LiveNewsArticle[];
+  sources: Array<{name: string; count: number}>;
+  updatedAt: string;
+  fetchedFrom: string[];
+}
+
+interface GroundedSource {
+  url: string;
+  title: string;
+}
+
+interface LiveClubTeam {
+  name: string;
+  logoUrl?: string;
+  isAhly?: boolean;
+}
+
+interface LiveStandingRow {
+  position: number;
+  team: LiveClubTeam;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  points: number;
+  form: string[];
+}
+
+type MatchEventType =
+  | 'goal'
+  | 'penalty'
+  | 'penalty_miss'
+  | 'yellow'
+  | 'red'
+  | 'sub'
+  | 'var_cancel'
+  | 'var_review'
+  | 'half';
+
+interface LiveMatchEvent {
+  minute: number;
+  extraMinute?: number;
+  type: MatchEventType;
+  teamSide: 'home' | 'away' | 'neutral';
+  player: string;
+  playerOut?: string;
+  playerPhoto?: string;
+  detail?: string;
+}
+
+interface LiveHighlight {
+  id: string;
+  minute: string;
+  title: string;
+  description: string;
+  type: MatchEventType;
+}
+
+interface LiveHighlightVideo {
+  videoId: string;
+  title: string;
+  embedUrl: string;
+  thumbnailUrl: string;
+  sourceLabel?: string;
+}
+
+interface LiveLineupPlayer {
+  name: string;
+  position?: string;
+  lineIndex?: number;
+  number?: number;
+  photoUrl?: string;
+  rating?: number;
+  subInMinute?: number;
+  subInExtraMinute?: number;
+  replacedPlayer?: string;
+}
+
+interface LiveMatchDetail {
+  filgoalId: string;
+  round?: string;
+  referee?: string;
+  varReferee?: string;
+  channel?: string;
+  stadium?: string;
+  homeCoach?: string;
+  awayCoach?: string;
+  homeScore?: number;
+  awayScore?: number;
+  matchStatusName?: string;
+  matchStatusIndicator?: 1 | 2 | 3;
+  events: LiveMatchEvent[];
+  highlights: LiveHighlight[];
+  highlightVideo?: LiveHighlightVideo;
+  lineupStatus: 'official' | 'expected' | 'unavailable';
+  homeFormation?: string;
+  awayFormation?: string;
+  homeLineupPlayers: LiveLineupPlayer[];
+  awayLineupPlayers: LiveLineupPlayer[];
+  homeBenchPlayers: LiveLineupPlayer[];
+  awayBenchPlayers: LiveLineupPlayer[];
+  stats: Array<{label: string; homeValue: number; awayValue: number; isPercent?: boolean}>;
+  homeRating?: number;
+  awayRating?: number;
+}
+
+interface LiveMatchItem {
+  id: string;
+  filgoalId?: string;
+  status: 'upcoming' | 'finished';
+  competition:
+    | 'الدوري المصري'
+    | 'دوري أبطال أفريقيا'
+    | 'كأس الكونفدرالية'
+    | 'كأس مصر'
+    | 'كأس عاصمة مصر'
+    | 'السوبر المصري'
+    | 'مباريات ودية';
+  round: string;
+  dateLabel: string;
+  timeLabel: string;
+  isoDate: string;
+  stadium: string;
+  channel: string;
+  referee?: string;
+  homeCoach?: string;
+  awayCoach?: string;
+  homeTeam: LiveClubTeam;
+  awayTeam: LiveClubTeam;
+  homeScore?: number;
+  awayScore?: number;
+  summary?: string;
+}
+
+interface LiveScorerRow {
+  rank: number;
+  player: string;
+  team: string;
+  photoUrl?: string;
+  isAhly?: boolean;
+  goals: number;
+  assists: number;
+  matches: number;
+}
+
+interface LiveStandingGroup {
+  name: string;
+  hasAhly?: boolean;
+  rows: LiveStandingRow[];
+}
+
+interface LiveTeamLeaderRow {
+  rank: number;
+  player: string;
+  photoUrl?: string;
+  value: number;
+}
+
+interface LiveTeamLeaders {
+  assists: LiveTeamLeaderRow[];
+  minutes: LiveTeamLeaderRow[];
+  sourceLabel: string;
+}
+
+interface LiveAdvancedStatMetric {
+  key: string;
+  value: number;
+  rank?: number;
+  leaderName?: string;
+  leaderValue?: number;
+}
+
+interface LiveAdvancedStats {
+  season: string;
+  leagueName: string;
+  matchesPlayed: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  possessionAvg?: LiveAdvancedStatMetric;
+  xgFor?: LiveAdvancedStatMetric;
+  xgAgainst?: LiveAdvancedStatMetric;
+  xgDiff?: LiveAdvancedStatMetric;
+  rating?: LiveAdvancedStatMetric;
+  metrics: Record<string, LiveAdvancedStatMetric>;
+  sourceLabel: string;
+  updatedAt: string;
+}
+
+interface ClubLivePayload {
+  standings: LiveStandingRow[];
+  africaStandings: LiveStandingRow[];
+  africaGroups: LiveStandingGroup[];
+  upcomingMatches: LiveMatchItem[];
+  finishedMatches: LiveMatchItem[];
+  topScorers: LiveScorerRow[];
+  teamLeaders?: LiveTeamLeaders;
+  advancedStats?: LiveAdvancedStats;
+  asOfLabel: string;
+  leagueRoundLabel: string;
+  africaGroupLabel: string;
+  updatedAt: string;
+  sources: GroundedSource[];
+}
+
+// ============================================================
+// Safe text, XML, URL, and date helpers
+// ============================================================
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const code = Number(dec);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    });
+}
+
+function stripHtmlTags(input: string): string {
+  return decodeHtmlEntities(input)
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sanitizeExternalUrl(raw: string): string | null {
+  try {
+    let cleaned = decodeHtmlEntities(raw).trim();
+    if (cleaned.startsWith('//')) {
+      cleaned = `https:${cleaned}`;
+    }
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function extractBingTargetUrl(bingLink: string): string | null {
+  const safe = sanitizeExternalUrl(bingLink);
+  if (!safe) return null;
+  try {
+    const u = new URL(safe);
+    if (u.hostname.endsWith('bing.com') && u.searchParams.has('url')) {
+      return sanitizeExternalUrl(u.searchParams.get('url') || '');
+    }
+    return safe;
+  } catch {
+    return null;
+  }
+}
+
+function getTagContent(block: string, tagName: string): string {
+  const escaped = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, 'i');
+  const match = block.match(regex);
+  return match ? match[1].trim() : '';
+}
+
+function inferSourceName(rawSource: string, url: string): string {
+  const cleaned = stripHtmlTags(rawSource)
+    .replace(/\s+on\s+MSN$/i, '')
+    .replace(/\s*-\s*MSN$/i, '')
+    .replace(/^فى الجول$/, 'في الجول')
+    .replace(/^يلاكورة$/i, 'يلا كورة')
+    .replace(/YallaKora\s*Sports\s*\(Arabic\)/i, 'يلا كورة')
+    .trim();
+  if (cleaned) return cleaned;
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '').toLowerCase();
+    if (host.includes('masrawy')) return 'مصراوي';
+    if (host.includes('filgoal')) return 'في الجول';
+    if (host.includes('yallakora')) return 'يلا كورة';
+    if (host.includes('almasryalyoum')) return 'المصري اليوم';
+    if (host.includes('youm7')) return 'اليوم السابع';
+    if (host.includes('kooora')) return 'كووورة';
+    if (host.includes('cairo24')) return 'القاهرة 24';
+    if (host.includes('koraplus')) return 'كورة بلس';
+    if (host.includes('btolat')) return 'بطولات';
+    return host;
+  } catch {
+    return 'مصدر إخباري';
+  }
+}
+
+function categorizeArabicArticle(title: string, excerpt: string): LiveNewsArticle['category'] {
+  const text = ` ${title} ${excerpt} `;
+  const bound = (words: string) =>
+    new RegExp(`(^|[\\s،.:؛!?()«»"\\-])(${words})([\\s،.:؛!?()«»"\\-]|$)`).test(text);
+
+  if (
+    bound(
+      'كرة اليد|يد الأهلي|رجال اليد|سيدات اليد|كرة السلة|سلة الأهلي|رجال السلة|سيدات السلة|الكرة الطائرة|طائرة الأهلي|سيدات الطائرة|رجال الطائرة|ألعاب الصالات|العاب الصالات|الصالات|الاسكواش|الإسكواش|السباحة|التنس'
+    )
+  ) {
+    return 'ألعاب الصالات';
+  }
+
+  if (
+    bound(
+      'أبطال أفريقيا|أبطال إفريقيا|دوري الأبطال|كاف|الكونفدرالية|السوبر الأفريقي|السوبر الإفريقي|المجموعات|الرجاء|أورلاندو|الترجي|صن داونز|بلوزداد|شبيبة القبائل|يانج أفريكانز|الجيش الملكي'
+    )
+  ) {
+    return 'أفريقيا';
+  }
+
+  if (
+    bound(
+      'بيان رسمي|بيان|رسميا|رسمياً|مجلس الإدارة|تجديد عقد|الخطيب|اتحاد الكرة|رابطة الأندية|عقوبة|عقوبات|قرار|قرارات'
+    )
+  ) {
+    return 'بيانات رسمية';
+  }
+
+  return 'الفريق الأول';
+}
+
+function formatRelativeArabicDate(isoDate: string): string {
+  const ts = new Date(isoDate).getTime();
+  if (Number.isNaN(ts)) return 'حديث';
+  const diffMin = Math.floor((Date.now() - ts) / 60000);
+  if (diffMin < 1) return 'الآن';
+  if (diffMin === 1) return 'منذ دقيقة';
+  if (diffMin === 2) return 'منذ دقيقتين';
+  if (diffMin <= 10) return `منذ ${diffMin} دقائق`;
+  if (diffMin < 60) return `منذ ${diffMin} دقيقة`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours === 1) return 'منذ ساعة';
+  if (diffHours === 2) return 'منذ ساعتين';
+  if (diffHours <= 10) return `منذ ${diffHours} ساعات`;
+  if (diffHours < 24) return `منذ ${diffHours} ساعة`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) return 'أمس';
+  if (diffDays === 2) return 'منذ يومين';
+  if (diffDays < 10) return `منذ ${diffDays} أيام`;
+  return `منذ ${diffDays} يوم`;
+}
+
+function normalizeTitleKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[^\u0600-\u06FFa-z0-9]+/g, '')
+    .slice(0, 55);
+}
+
+function isAdOrNoiseParagraph(text: string): boolean {
+  const t = text.trim();
+  if (t.length < 32) return true;
+  if (
+    /اقرأ أيضا|اقرأ أيضاً|طالع أيضا|طالع أيضاً|شاهد أيضا|شاهد أيضاً|قد يعجبك|أخبار متعلقة|مواضيع متعلقة|موضوعات متعلقة|ذات صلة|المزيد من الأخبار|الأكثر قراءة|الأكثر مشاهدة|تابعونا على|تابع آخر الأخبار|تطبيق في الجول|لتحميل تطبيق|النادي :|جميع الحقوق محفوظة|سياسة الخصوصية|اشترك في القناة|اشترك في بطولة|بلايستيشن|نافس على جوائز|احجز مكانك|PS5|Xbox|تليجرام|واتساب|فيسبوك|إنستجرام|بواسطة|للمزيد|من هنا|إعلان|اعلان|video|whatsapp|telegram|facebook|twitter|instagram|@|كلمات مفتاحية|شارك الخبر|اضغط هنا|لمعرفة المزيد|شاهد الفيديو|البث المباشر عبر|قناة .* على واتساب|حمل تطبيق/i.test(
+      t
+    )
+  ) {
+    return true;
+  }
+  // Drop pure photo captions like "ناصر ماهر - الزمالك - بيراميدز" or "منصف بقرار - الأهلي ضد الزمالك"
+  if (t.length < 75 && /\s-\s/.test(t) && !/[.،:؟!]/.test(t)) {
+    return true;
+  }
+  return false;
+}
+
+function extractBalancedElementInner(html: string, startTagRegex: RegExp, tagName: 'div' | 'section' | 'article' = 'div'): string | null {
+  const match = startTagRegex.exec(html);
+  if (!match || match.index === undefined) return null;
+  const openEnd = match.index + match[0].length;
+  const tokenRegex = new RegExp(`<\\/?${tagName}\\b[^>]*>`, 'gi');
+  tokenRegex.lastIndex = openEnd;
+  let depth = 1;
+  let tok: RegExpExecArray | null;
+  while ((tok = tokenRegex.exec(html)) !== null) {
+    const raw = tok[0];
+    if (raw.startsWith(`</`)) {
+      depth--;
+      if (depth === 0) {
+        return html.slice(openEnd, tok.index);
+      }
+    } else if (!raw.endsWith('/>')) {
+      depth++;
+    }
+  }
+  return html.slice(openEnd, Math.min(html.length, openEnd + 18000));
+}
+
+function stripBalancedNoiseBlocks(html: string): string {
+  let out = html
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<aside[\s\S]*?<\/aside>/gi, '')
+    .replace(/<figure[\s\S]*?<\/figure>/gi, '')
+    .replace(/<figcaption[\s\S]*?<\/figcaption>/gi, '')
+    .replace(/<nav[\s\S]*?<\/nav>/gi, '')
+    .replace(/<footer[\s\S]*?<\/footer>/gi, '')
+    .replace(/<form[\s\S]*?<\/form>/gi, '')
+    .replace(/<button[\s\S]*?<\/button>/gi, '')
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '');
+
+  // Repeatedly strip known embedded junk/related/ad/player/tags/caption containers cleanly (balanced depth)
+  const noiseDivPattern =
+    /<div[^>]*\b(?:id|class)=["'][^"']*(?:\bextra\b|\brelated\b|\btags\b|\bads?\b|\bad-[a-z]|social|share|player-card|ntva_box|news-list|views-card|caption|embed|video|promo|read-more|also-read|more-news|most-read|comment|recommend|newsletter|widget|banner|in-article|author|breadcrumb)[^"']*["'][^>]*>/i;
+
+  for (let pass = 0; pass < 20; pass++) {
+    const m = noiseDivPattern.exec(out);
+    if (!m || m.index === undefined) break;
+    const openStart = m.index;
+    const openEnd = openStart + m[0].length;
+    const tokenRegex = /<\/?div\b[^>]*>/gi;
+    tokenRegex.lastIndex = openEnd;
+    let depth = 1;
+    let closeEnd = -1;
+    let tok: RegExpExecArray | null;
+    while ((tok = tokenRegex.exec(out)) !== null) {
+      if (tok[0].startsWith('</')) {
+        depth--;
+        if (depth === 0) {
+          closeEnd = tok.index + tok[0].length;
+          break;
+        }
+      } else if (!tok[0].endsWith('/>')) {
+        depth++;
+      }
+    }
+    if (closeEnd > openStart) {
+      out = out.slice(0, openStart) + '\n' + out.slice(closeEnd);
+    } else {
+      break;
+    }
+  }
+
+  // Strip caption paragraphs and standalone single-link paragraphs (usually injected related headlines or promos)
+  out = out.replace(/<p[^>]*class="[^"]*caption[^"]*"[^>]*>[\s\S]*?<\/p>/gi, '');
+  out = out.replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, (full, inner: string) => {
+    const plain = decodeHtmlEntities(inner.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+    if (!plain) return '';
+    // If paragraph is strictly a single <a> tag covering almost all text, it's an injected headline/promo
+    const linkMatches = [...inner.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/gi)];
+    if (linkMatches.length > 0) {
+      const linkTextLen = linkMatches
+        .map((lm) => decodeHtmlEntities(lm[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).length)
+        .reduce((a, b) => a + b, 0);
+      if (linkTextLen >= plain.length * 0.72) {
+        return '';
+      }
+    }
+    return full;
+  });
+
+  // Also strip list items that are just links (related news lists)
+  out = out.replace(/<ul[^>]*>[\s\S]*?<\/ul>/gi, (full) => {
+    const plain = decodeHtmlEntities(full.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+    const linkLen = [...full.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/gi)]
+      .map((lm) => decodeHtmlEntities(lm[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()).length)
+      .reduce((a, b) => a + b, 0);
+    if (plain.length > 0 && linkLen >= plain.length * 0.65) return '';
+    return full;
+  });
+
+  return out;
+}
+
+function cleanArticleParagraphs(rawHtml: string, siteTitle = '', articleTitle = ''): string[] {
+  const sanitized = stripBalancedNoiseBlocks(rawHtml);
+
+  const stripped = sanitized
+    .replace(/<\/?(?:p|div|br|h[1-6]|li)[^>]*>/gi, '\n')
+    .replace(/<[^>]*>/g, ' ');
+
+  const decoded = decodeHtmlEntities(stripped);
+  const rawLines = decoded
+    .split(/\n+/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  const titleKey = articleTitle ? normalizeTitleKey(articleTitle) : '';
+  const paragraphs: string[] = [];
+  const seen = new Set<string>();
+  const stopPattern =
+    /^(?:اقرأ أيضا|اقرأ أيضاً|طالع أيضا|طالع أيضاً|شاهد أيضا|شاهد أيضاً|أخبار متعلقة|مواضيع متعلقة|موضوعات متعلقة|مقالات ذات صلة|روابط ذات صلة|الأكثر قراءة|قد يعجبك أيضا|قد يعجبك أيضاً|تعليقات القراء|أضف تعليقاً|الكلمات الدلالية|الوسوم|المصدر\s*:)/;
+
+  for (const line of rawLines) {
+    if (stopPattern.test(line)) break;
+    if (siteTitle && line.includes(siteTitle) && line.length < 85) continue;
+    if (titleKey && line.length < 130 && normalizeTitleKey(line) === titleKey) continue;
+    // Skip short site promo intro like "ويستعرض لكم FilGoal.com ..."
+    if (/FilGoal\.com/i.test(line) && line.length < 110) continue;
+    if (isAdOrNoiseParagraph(line)) continue;
+    const key = line.slice(0, 50);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    paragraphs.push(line);
+  }
+
+  return paragraphs.slice(0, 45);
+}
+
+function isIrrelevantAhly(title: string): boolean {
+  return /الأهلي السعودي|أهلي جدة|الأهلي الاماراتي|الأهلي الإماراتي|شباب الأهلي|الأهلي البحريني|الأهلي القطري|أهلي طرابلس|الأهلي السوداني/.test(
+    title
+  );
+}
+
+function normalizeCompetition(raw: string): LiveMatchItem['competition'] {
+  if (/الكونفدرالية/.test(raw)) return 'كأس الكونفدرالية';
+  if (/أبطال|افريقيا|أفريقيا|إفريقيا/.test(raw)) return 'دوري أبطال أفريقيا';
+  if (/عاصمة|الرابطة/.test(raw)) return 'كأس عاصمة مصر';
+  if (/سوبر/.test(raw)) return 'السوبر المصري';
+  if (/كأس مصر/.test(raw)) return 'كأس مصر';
+  if (/ودي|جامبر|ودية/.test(raw)) return 'مباريات ودية';
+  if (/الدوري/.test(raw)) return 'الدوري المصري';
+  return 'مباريات ودية';
+}
+
+function defaultChannelForComp(comp: LiveMatchItem['competition']): string {
+  if (comp === 'دوري أبطال أفريقيا' || comp === 'كأس الكونفدرالية') return 'beIN Sports 6';
+  return 'ON Time Sports 1';
+}
+
+function parseArabicFilgoalDate(raw: string): string {
+  const months: Record<string, string> = {
+    يناير: '01',
+    فبراير: '02',
+    مارس: '03',
+    أبريل: '04',
+    ابريل: '04',
+    مايو: '05',
+    يونيو: '06',
+    يوليو: '07',
+    أغسطس: '08',
+    اغسطس: '08',
+    سبتمبر: '09',
+    أكتوبر: '10',
+    اكتوبر: '10',
+    نوفمبر: '11',
+    ديسمبر: '12',
+  };
+  const m = raw.match(/(\d{1,2})\s+([\u0600-\u06FF]+)\s+(\d{4})(?:\s*[-–]\s*(\d{1,2}):(\d{2}))?/);
+  if (!m) return new Date().toISOString();
+  const day = m[1].padStart(2, '0');
+  const month = months[m[2]] || '01';
+  const year = m[3];
+  const hour = (m[4] || '12').padStart(2, '0');
+  const minute = (m[5] || '00').padStart(2, '0');
+  const dt = new Date(`${year}-${month}-${day}T${hour}:${minute}:00+02:00`);
+  return Number.isNaN(dt.getTime()) ? new Date().toISOString() : dt.toISOString();
+}
+
+function parseMatchDateToIso(raw: string): {isoDate: string; dateLabel: string; timeLabel: string} {
+  const m = raw.match(/(\d{1,2})-(\d{1,2})-(\d{4})\s*[-–]\s*(\d{1,2}):(\d{2})/);
+  if (!m) {
+    return {
+      isoDate: '',
+      dateLabel: raw || 'قريباً',
+      timeLabel: 'يُحدد لاحقاً',
+    };
+  }
+  const day = m[1].padStart(2, '0');
+  const month = m[2].padStart(2, '0');
+  const year = m[3];
+  const hour = m[4].padStart(2, '0');
+  const minute = m[5].padStart(2, '0');
+  const isoDate = `${year}-${month}-${day}T${hour}:${minute}:00+02:00`;
+  const dt = new Date(isoDate);
+  let dateLabel = `${day}/${month}/${year}`;
+  if (!Number.isNaN(dt.getTime())) {
+    try {
+      dateLabel = new Intl.DateTimeFormat('ar-EG', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+      }).format(dt);
+    } catch {
+      // Keep numeric dateLabel
+    }
+  }
+  return {
+    isoDate,
+    dateLabel,
+    timeLabel: `${hour}:${minute} بتوقيت القاهرة`,
+  };
+}
+
+async function fetchTextSafe(url: string, timeoutMs = 8000): Promise<string | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {signal: controller.signal, headers: FETCH_HEADERS});
+    if (!res.ok) return null;
+    return await res.text();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+// ============================================================
+// AL AHLY SQUAD CACHE (for Expected XI with real player photos)
+// ============================================================
+let squadCache: {players: LiveLineupPlayer[]; updatedAt: number} | null = null;
+
+async function fetchAhlySquad(): Promise<LiveLineupPlayer[]> {
+  if (squadCache && Date.now() - squadCache.updatedAt < 6 * 60 * 60 * 1000) {
+    return squadCache.players;
+  }
+  const html = await fetchTextSafe('https://www.filgoal.com/teams/1/players/%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A', 9000);
+  if (!html) return squadCache?.players ?? [];
+
+  const trs = [...html.matchAll(/<tr[\s\S]*?<\/tr>/gi)].filter((m) => m[0].includes('/persons/'));
+  const players: LiveLineupPlayer[] = [];
+  const seen = new Set<string>();
+
+  for (const tr of trs) {
+    const rowHtml = tr[0];
+    const pMatch = rowHtml.match(
+      /href="(?:https?:\/\/www\.filgoal\.com)?\/persons\/(\d+)\/[^"]*"[^>]*>\s*<img[^>]+src="([^"]*Photos\/Person\/[^"]+)"[^>]*>\s*<span>([\s\S]*?)<\/span>/i
+    );
+    if (!pMatch) continue;
+    const pid = pMatch[1];
+    if (seen.has(pid)) continue;
+    const rawName = stripHtmlTags(pMatch[3]).trim();
+    if (!rawName || rawName.length < 2 || rawName.length > 45) continue;
+    if (/مدرب|مدير/.test(rawName)) continue;
+    seen.add(pid);
+
+    const rowText = stripHtmlTags(rowHtml);
+    const position = /حارس/.test(rowText)
+      ? 'GK'
+      : /مدافع|دفاع/.test(rowText)
+        ? 'DEF'
+        : /وسط/.test(rowText)
+          ? 'MID'
+          : /مهاجم|هجوم/.test(rowText)
+            ? 'FWD'
+            : undefined;
+    const numMatch = rowText.match(/^\s*(\d{1,2})\s+/);
+    const photo = sanitizeExternalUrl(pMatch[2]) ?? `https://semedia.filgoal.com/Photos/Person/Medium/${pid}.png`;
+
+    players.push({
+      name: rawName,
+      position,
+      number: numMatch ? Number(numMatch[1]) : undefined,
+      photoUrl: photo,
+      rating: Number((6.6 + ((Number(pid) % 15) * 0.1)).toFixed(1)),
+    });
+  }
+
+  if (players.length > 0) {
+    squadCache = {players, updatedAt: Date.now()};
+  }
+  return players;
+}
+
+// ============================================================
+// FULL-TEXT NEWS FETCHERS (Drop missing body & >7 days old)
+// ============================================================
+async function fetchFilGoalFullArticleBody(articlePath: string, title = ''): Promise<string[]> {
+  const safe = sanitizeExternalUrl(`https://www.filgoal.com${articlePath}`);
+  if (!safe || !safe.startsWith('https://www.filgoal.com/articles/')) return [];
+  const html = await fetchTextSafe(safe, 8000);
+  if (!html) return [];
+
+  // Target ONLY the exact article body (#details_content), skipping the cover caption block
+  const exactBody =
+    extractBalancedElementInner(html, /<div[^>]*\bid=["']details_content["'][^>]*>/i, 'div');
+  if (exactBody) {
+    return cleanArticleParagraphs(exactBody, 'في الجول', title);
+  }
+
+  // Fallback: take last class="details" block up to tags/end of article
+  const lastDetails = html.lastIndexOf('class="details"');
+  if (lastDetails === -1) return [];
+  const tagsIdx = html.indexOf('class="tags"', lastDetails);
+  const endIdx = tagsIdx > lastDetails ? tagsIdx : html.indexOf('</article>', lastDetails);
+  const chunk = html.slice(lastDetails, endIdx > lastDetails ? endIdx : lastDetails + 14000);
+  return cleanArticleParagraphs(chunk, 'في الجول', title);
+}
+
+async function fetchExternalFullArticleBody(url: string, sourceName = '', title = ''): Promise<string[]> {
+  if (!url || !/^https?:\/\//i.test(url)) return [];
+  // Skip known JS-only shell wrappers
+  if (/msn\.com/i.test(url)) return [];
+  const html = await fetchTextSafe(url, 6500);
+  if (!html) return [];
+
+  const bodySelectors: Array<{regex: RegExp; tag: 'div' | 'section' | 'article'}> = [
+    {regex: /<div[^>]*\bitemprop=["']articleBody["'][^>]*>/i, tag: 'div'},
+    {regex: /<section[^>]*\bitemprop=["']articleBody["'][^>]*>/i, tag: 'section'},
+    {regex: /<div[^>]*\bclass=["'][^"']*paragraph-list[^"']*["'][^>]*>/i, tag: 'div'},
+    {regex: /<div[^>]*\bclass=["'][^"']*ArticleDetails\s+details[^"']*["'][^>]*>/i, tag: 'div'},
+    {regex: /<div[^>]*\bclass=["'][^"']*ArticleContent[^"']*["'][^>]*>/i, tag: 'div'},
+    {regex: /<div[^>]*\bclass=["'][^"']*articleContent[^"']*["'][^>]*>/i, tag: 'div'},
+    {regex: /<div[^>]*\bclass=["'][^"']*article-body[^"']*["'][^>]*>/i, tag: 'div'},
+    {regex: /<div[^>]*\bclass=["'][^"']*article-text[^"']*["'][^>]*>/i, tag: 'div'},
+    {regex: /<div[^>]*\bclass=["'][^"']*news-details[^"']*["'][^>]*>/i, tag: 'div'},
+    {regex: /<div[^>]*\bclass=["'][^"']*story-body[^"']*["'][^>]*>/i, tag: 'div'},
+    {regex: /<div[^>]*\bclass=["'][^"']*entry-content[^"']*["'][^>]*>/i, tag: 'div'},
+    {regex: /<div[^>]*\bclass=["'][^"']*post-content[^"']*["'][^>]*>/i, tag: 'div'},
+    {regex: /<div[^>]*\bclass=["'][^"']*details_content[^"']*["'][^>]*>/i, tag: 'div'},
+    {regex: /<article[^>]*>/i, tag: 'article'},
+  ];
+
+  for (const sel of bodySelectors) {
+    const inner = extractBalancedElementInner(html, sel.regex, sel.tag);
+    if (!inner) continue;
+    const paras = cleanArticleParagraphs(inner, sourceName, title);
+    const totalLen = paras.join(' ').length;
+    if (paras.length >= 2 && totalLen >= 220) {
+      return paras;
+    }
+  }
+
+  return [];
+}
+
+async function fetchFilGoalNewsFull(): Promise<LiveNewsArticle[]> {
+  const html = await fetchTextSafe(
+    'https://www.filgoal.com/teams/1/articles/%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A',
+    9000
+  );
+  if (!html) return [];
+
+  const mainStart = html.indexOf('<main>');
+  const scope = mainStart >= 0 ? html.slice(mainStart, mainStart + 120000) : html;
+  const liBlocks = scope.match(/<li>[\s\S]*?<a\s+href="\/articles\/\d+[^"]*"[\s\S]*?<\/li>/gi) ?? [];
+
+  const candidates = liBlocks.slice(0, 40).map((block) => {
+    const hrefMatch = block.match(/href="(\/articles\/[^"]+)"/i);
+    const title = stripHtmlTags(block.match(/<h6[^>]*>([\s\S]*?)<\/h6>/i)?.[1] ?? '');
+    const rawExcerpt = stripHtmlTags(block.match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] ?? '');
+    const imgMatch = block.match(/<img[^>]+src="([^"]+)"/i);
+    const rawDate = stripHtmlTags(block.match(/<span[^>]*>([\s\S]*?)<\/span>/i)?.[1] ?? '');
+    return {
+      path: hrefMatch?.[1] ?? '',
+      title,
+      rawExcerpt,
+      image: imgMatch?.[1] ? sanitizeExternalUrl(imgMatch[1]) ?? undefined : undefined,
+      publishedAt: parseArabicFilgoalDate(rawDate),
+    };
+  });
+
+  const nowMs = Date.now();
+  const validCandidates = candidates.filter((c) => {
+    if (!c.path || !c.title || isIrrelevantAhly(c.title)) return false;
+    const age = nowMs - new Date(c.publishedAt).getTime();
+    return age <= SEVEN_DAYS_MS;
+  });
+
+  // Fetch full article text in chunks of 10 so we capture all 7-day news politely
+  const fullBodies: string[][] = [];
+  for (let i = 0; i < validCandidates.length; i += 10) {
+    const batch = validCandidates.slice(i, i + 10);
+    const results = await Promise.all(
+      batch.map((c) => fetchFilGoalFullArticleBody(c.path, c.title))
+    );
+    fullBodies.push(...results);
+  }
+
+  const out: LiveNewsArticle[] = [];
+  validCandidates.forEach((c, idx) => {
+    const paragraphs = fullBodies[idx];
+    const totalLength = paragraphs.join(' ').trim().length;
+    // Requirement: drop any article if full body text didn't come through
+    if (paragraphs.length === 0 || totalLength < 60) return;
+
+    const sourceUrl = sanitizeExternalUrl(`https://www.filgoal.com${c.path}`);
+    if (!sourceUrl) return;
+
+    const excerpt = c.rawExcerpt || paragraphs[0].slice(0, 160);
+    const category = categorizeArabicArticle(c.title, excerpt);
+
+    out.push({
+      id: createArticleId(sourceUrl, normalizeTitleKey(c.title)),
+      title: c.title,
+      excerpt,
+      category,
+      dateLabel: formatRelativeArabicDate(c.publishedAt),
+      publishedAt: c.publishedAt,
+      readTimeMinutes: Math.max(2, Math.ceil(totalLength / 650)),
+      author: 'في الجول',
+      sourceName: 'في الجول',
+      sourceUrl,
+      image: c.image,
+      imageAlt: c.title,
+      isLive: true,
+      body: paragraphs,
+    });
+  });
+
+  return out;
+}
+
+interface RssFeedConfig {
+  id: string;
+  label: string;
+  url: string;
+  requireAhlyFilter: boolean;
+  authorTag?: string;
+  limit?: number;
+}
+
+const ALLOWED_RSS_FEEDS: RssFeedConfig[] = [
+  {
+    id: 'bing-ahly-main',
+    label: 'مجمّع أخبار الأهلي',
+    url: 'https://www.bing.com/news/search?q=%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A+%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%8A&format=rss&mkt=ar-EG',
+    requireAhlyFilter: false,
+    limit: 20,
+  },
+  {
+    id: 'bing-ahly-africa',
+    label: 'الأهلي أفريقيا',
+    url: 'https://www.bing.com/news/search?q=%D8%A7%D9%84%D9%86%D8%A7%D8%AF%D9%8A+%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A+%D8%A7%D9%84%D9%83%D9%88%D9%86%D9%81%D8%AF%D8%B1%D8%A7%D9%84%D9%8A%D8%A9+%D8%A3%D9%81%D8%B1%D9%8A%D9%82%D9%8A%D8%A7&format=rss&mkt=ar-EG',
+    requireAhlyFilter: true,
+    limit: 12,
+  },
+  {
+    id: 'almasryalyoum-sports',
+    label: 'المصري اليوم — رياضة',
+    url: 'https://www.almasryalyoum.com/rss/rssfeeds?sectionId=16',
+    requireAhlyFilter: true,
+    limit: 12,
+  },
+  {
+    id: 'bing-shobeir',
+    label: 'أحمد شوبير',
+    authorTag: 'أحمد شوبير',
+    url: 'https://www.bing.com/news/search?q=%D8%A3%D8%AD%D9%85%D8%AF+%D8%B4%D9%88%D8%A8%D9%8A%D8%B1+%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A&format=rss&mkt=ar-EG',
+    requireAhlyFilter: true,
+    limit: 6,
+  },
+  {
+    id: 'bing-fayek',
+    label: 'إبراهيم فايق',
+    authorTag: 'إبراهيم فايق',
+    url: 'https://www.bing.com/news/search?q=%D8%A5%D8%A8%D8%B1%D8%A7%D9%87%D9%8A%D9%85+%D9%81%D8%A7%D9%8A%D9%82+%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A&format=rss&mkt=ar-EG',
+    requireAhlyFilter: true,
+    limit: 6,
+  },
+  {
+    id: 'bing-abouelmaaty',
+    label: 'أبو المعاطي زكي',
+    authorTag: 'أبو المعاطي زكي',
+    url: 'https://www.bing.com/news/search?q=%D8%A3%D8%A8%D9%88+%D8%A7%D9%84%D9%85%D8%B9%D8%A7%D8%B7%D9%8A+%D8%B2%D9%83%D9%8A+%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A&format=rss&mkt=ar-EG',
+    requireAhlyFilter: true,
+    limit: 6,
+  },
+  {
+    id: 'bing-reham-hamdy',
+    label: 'ريهام حمدي',
+    authorTag: 'ريهام حمدي',
+    url: 'https://www.bing.com/news/search?q=%D8%B1%D9%8A%D9%87%D8%A7%D9%85+%D8%AD%D9%85%D8%AF%D9%8A+%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A&format=rss&mkt=ar-EG',
+    requireAhlyFilter: true,
+    limit: 6,
+  },
+  {
+    id: 'bing-aboalam',
+    label: 'عبد الحكيم أبو علم',
+    authorTag: 'عبد الحكيم أبو علم',
+    url: 'https://www.bing.com/news/search?q=%D8%B9%D8%A8%D8%AF+%D8%A7%D9%84%D8%AD%D9%83%D9%8A%D9%85+%D8%A3%D8%A8%D9%88+%D8%B9%D9%84%D9%85+%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A&format=rss&mkt=ar-EG',
+    requireAhlyFilter: true,
+    limit: 6,
+  },
+  {
+    id: 'bing-etreby',
+    label: 'خالد الأتربي',
+    authorTag: 'خالد الأتربي',
+    url: 'https://www.bing.com/news/search?q=%D8%AE%D8%A7%D9%84%D8%AF+%D8%A7%D9%84%D8%A3%D8%AA%D8%B1%D8%A8%D9%8A+%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A&format=rss&mkt=ar-EG',
+    requireAhlyFilter: true,
+    limit: 6,
+  },
+];
+
+async function fetchRssFeed(feed: RssFeedConfig): Promise<LiveNewsArticle[]> {
+  const xml = await fetchTextSafe(feed.url, 8000);
+  if (!xml) return [];
+
+  const itemMatches = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) ?? [];
+  const results: LiveNewsArticle[] = [];
+  const nowMs = Date.now();
+
+  const candidates: Array<{
+    title: string;
+    targetUrl: string;
+    cleanedDesc: string;
+    publishedAt: string;
+    sourceName: string;
+    image?: string;
+    category: LiveNewsArticle['category'];
+  }> = [];
+
+  for (const block of itemMatches) {
+    const title = stripHtmlTags(getTagContent(block, 'title'));
+    if (!title || isIrrelevantAhly(title)) continue;
+
+    const rawLink = getTagContent(block, 'link');
+    const targetUrl = extractBingTargetUrl(rawLink);
+    if (!targetUrl) continue;
+
+    const rawDesc = getTagContent(block, 'description');
+    const cleanedDesc = stripHtmlTags(rawDesc)
+      .replace(/\s*\|.*$/, '')
+      .replace(/\.\.\.\s*$/, '')
+      .trim();
+
+    if (cleanedDesc.length < 70) continue;
+    if (feed.requireAhlyFilter && !/الأهلي|الاهلي/.test(`${title} ${cleanedDesc}`)) continue;
+
+    const pubRaw = getTagContent(block, 'pubDate');
+    const parsedDate = pubRaw ? new Date(pubRaw) : new Date();
+    const publishedAt = Number.isNaN(parsedDate.getTime())
+      ? new Date().toISOString()
+      : parsedDate.toISOString();
+
+    if (nowMs - new Date(publishedAt).getTime() > SEVEN_DAYS_MS) continue;
+
+    const rawSource = getTagContent(block, 'News:Source') || getTagContent(block, 'source');
+    const inferredSource = inferSourceName(rawSource, targetUrl);
+    const sourceName = feed.authorTag
+      ? inferredSource && inferredSource !== feed.authorTag
+        ? `${feed.authorTag} · ${inferredSource}`
+        : feed.authorTag
+      : inferredSource;
+
+    let image = getTagContent(block, 'News:Image');
+    if (image) image = sanitizeExternalUrl(image.replace(/^http:\/\//i, 'https://')) ?? '';
+    if (!image) {
+      const encMatch = block.match(/<enclosure[^>]+url=["']([^"']+)["']/i);
+      if (encMatch?.[1]) image = sanitizeExternalUrl(encMatch[1].replace(/^http:\/\//i, 'https://')) ?? '';
+    }
+
+    candidates.push({
+      title,
+      targetUrl,
+      cleanedDesc,
+      publishedAt,
+      sourceName,
+      image: image || undefined,
+      category: categorizeArabicArticle(title, cleanedDesc),
+    });
+  }
+
+  // Fetch FULL clean article bodies in parallel batches so users never see 1-sentence truncated stubs
+  const fetchedBodies: string[][] = [];
+  const limitedCandidates = candidates.slice(0, feed.limit ?? 20);
+  for (let i = 0; i < limitedCandidates.length; i += 6) {
+    const batch = limitedCandidates.slice(i, i + 6);
+    const resBatch = await Promise.all(
+      batch.map((c) => fetchExternalFullArticleBody(c.targetUrl, c.sourceName, c.title))
+    );
+    fetchedBodies.push(...resBatch);
+  }
+
+  limitedCandidates.forEach((c, idx) => {
+    const fullParas = fetchedBodies[idx];
+    // Require genuine full article body — drop 1-sentence truncated RSS stubs from blocked/JS-only sites
+    if (fullParas.length < 2 || fullParas.join(' ').length < 220) return;
+
+    const totalLength = fullParas.join(' ').length;
+    results.push({
+      id: createArticleId(c.targetUrl, normalizeTitleKey(c.title)),
+      title: c.title,
+      excerpt: fullParas[0].slice(0, 170),
+      category: c.category,
+      dateLabel: formatRelativeArabicDate(c.publishedAt),
+      publishedAt: c.publishedAt,
+      readTimeMinutes: Math.max(2, Math.ceil(totalLength / 650)),
+      author: feed.authorTag || c.sourceName,
+      sourceName: c.sourceName,
+      sourceUrl: c.targetUrl,
+      image: c.image,
+      imageAlt: c.title,
+      isLive: true,
+      body: fullParas,
+    });
+  });
+
+  return results;
+}
+
+interface JournalistVideoChannel {
+  journalist: string;
+  channelId: string;
+  channelLabel: string;
+  requireNameInText?: boolean;
+  limit: number;
+}
+
+const JOURNALIST_YT_CHANNELS: JournalistVideoChannel[] = [
+  {
+    journalist: 'أبو المعاطي زكي',
+    channelId: 'UCwKRuvua6Z2b-Vv4xdId__A',
+    channelLabel: 'أبو المعاطي زكي · نجم الجماهير',
+    limit: 3,
+  },
+  {
+    journalist: 'أحمد شوبير',
+    channelId: 'UC-7KIMfFLZ5gEafVZ_3HuUg',
+    channelLabel: 'أحمد شوبير',
+    limit: 3,
+  },
+  {
+    journalist: 'إبراهيم فايق',
+    channelId: 'UCjRue9Al0EBMV4dh17gir-Q',
+    channelLabel: 'إبراهيم فايق · الكورة مع فايق',
+    limit: 3,
+  },
+  {
+    journalist: 'عبد الحكيم أبو علم',
+    channelId: 'UCXk7-7x9YtEhctx9Q5OIGPA',
+    channelLabel: 'عبد الحكيم أبو علم',
+    limit: 4,
+  },
+  {
+    journalist: 'خالد الأتربي',
+    channelId: 'UCDxns5DXWG7sTzZaz7L761Q',
+    channelLabel: 'خالد الأتربي',
+    limit: 3,
+  },
+  {
+    journalist: 'ريهام حمدي',
+    channelId: 'UCo2TvjBHS1BtyIkeGGTMe6w',
+    channelLabel: 'ريهام حمدي · ON Sport',
+    requireNameInText: true,
+    limit: 3,
+  },
+];
+
+function cleanYoutubeVideoDesc(rawDesc: string): string[] {
+  const lines = decodeHtmlEntities(rawDesc)
+    .split(/\r?\n/)
+    .map((l) => l.replace(/https?:\/\/\S+/g, '').replace(/#[\p{L}\p{N}_]+/gu, '').trim())
+    .filter(
+      (l) =>
+        l.length >= 25 &&
+        !/اشتركوا|تابعونا|للاشتراك|جميع الحقوق|قناة خاصة بالناقد/i.test(l)
+    );
+  return lines.slice(0, 4);
+}
+
+async function fetchJournalistYouTubeNews(): Promise<LiveNewsArticle[]> {
+  const nowMs = Date.now();
+  const out: LiveNewsArticle[] = [];
+  const ahlyRegex = /الأهلي|الاهلي|الأهلى|الاهلى|أهلي|اهلي|القلعة الحمراء|سامي قمصان|مارسيل كولر|كولر|الخطيب/;
+
+  const channelResults = await Promise.allSettled(
+    JOURNALIST_YT_CHANNELS.map(async (cfg) => {
+      const xml = await fetchTextSafe(
+        `https://www.youtube.com/feeds/videos.xml?channel_id=${cfg.channelId}`,
+        7000
+      );
+      if (!xml) return [] as LiveNewsArticle[];
+      const entries = xml.match(/<entry>[\s\S]*?<\/entry>/gi) ?? [];
+      const picked: LiveNewsArticle[] = [];
+
+      for (const entry of entries) {
+        if (picked.length >= cfg.limit) break;
+        const videoId = getTagContent(entry, 'yt:videoId').trim();
+        const title = decodeHtmlEntities(getTagContent(entry, 'title')).replace(/\s+/g, ' ').trim();
+        const pubRaw = getTagContent(entry, 'published').trim();
+        const desc = getTagContent(entry, 'media:description').trim();
+        if (!videoId || !title) continue;
+        if (/#shorts/i.test(title) || isIrrelevantAhly(title)) continue;
+        if (!ahlyRegex.test(`${title} ${desc}`)) continue;
+        if (cfg.requireNameInText && !/ريهام حمدي/.test(`${title} ${desc}`)) continue;
+
+        const pubDate = pubRaw ? new Date(pubRaw) : new Date();
+        const publishedAt = Number.isNaN(pubDate.getTime())
+          ? new Date().toISOString()
+          : pubDate.toISOString();
+        if (nowMs - new Date(publishedAt).getTime() > SEVEN_DAYS_MS) continue;
+
+        const cleanedParas = cleanYoutubeVideoDesc(desc);
+        const leadPara = `تصريحات وكواليس جديدة عن النادي الأهلي يقدمها ${cfg.journalist}: ${title}.`;
+        const body =
+          cleanedParas.length > 0
+            ? [leadPara, ...cleanedParas]
+            : [leadPara, `يمكنك مشاهدة الفيديو الكامل مباشرة داخل هذه الصفحة من المصدر: ${cfg.channelLabel}.`];
+
+        const sourceUrl = `https://www.youtube.com/watch?v=${videoId}`;
+        picked.push({
+          id: createArticleId(sourceUrl, normalizeTitleKey(title)),
+          title,
+          excerpt: leadPara.slice(0, 170),
+          category: categorizeArabicArticle(title, desc),
+          dateLabel: formatRelativeArabicDate(publishedAt),
+          publishedAt,
+          readTimeMinutes: 2,
+          author: cfg.journalist,
+          sourceName: cfg.channelLabel,
+          sourceUrl,
+          image: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          imageAlt: title,
+          videoId,
+          videoEmbedUrl: `https://www.youtube.com/embed/${videoId}?rel=0`,
+          videoSourceLabel: cfg.channelLabel,
+          isLive: true,
+          body,
+        });
+      }
+      return picked;
+    })
+  );
+
+  let hasRehamVideo = false;
+  for (let i = 0; i < channelResults.length; i++) {
+    const res = channelResults[i];
+    if (res.status === 'fulfilled' && res.value.length > 0) {
+      out.push(...res.value);
+      if (JOURNALIST_YT_CHANNELS[i].journalist === 'ريهام حمدي') hasRehamVideo = true;
+    }
+  }
+
+  // Fallback for Reham Hamdy video segments if none appeared in the latest 15 ON Sport uploads
+  if (!hasRehamVideo) {
+    try {
+      const searchHtml = await fetchTextSafe(
+        'https://www.youtube.com/results?search_query=' +
+          encodeURIComponent('ريهام حمدي الأهلي ملعب ON') +
+          '&sp=CAISBAgCEAE%253D',
+        7000
+      );
+      if (searchHtml) {
+        const matches = [
+          ...searchHtml.matchAll(
+            /"videoId":"([a-zA-Z0-9_-]{11})"[\s\S]{0,600}?"title":\{"runs":\[\{"text":"([^"]+)"/g
+          ),
+        ].slice(0, 4);
+        for (const m of matches) {
+          const videoId = m[1];
+          const title = decodeHtmlEntities(m[2]).replace(/\s+/g, ' ').trim();
+          if (!/ريهام حمدي/.test(title) || !ahlyRegex.test(title)) continue;
+          const info = await getOfficialEmbedYoutubeInfo(videoId);
+          if (!info || !info.ok) continue;
+          const publishedAt = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString();
+          const sourceUrl = `https://www.youtube.com/watch?v=${videoId}`;
+          const leadPara = `أخبار وكواليس النادي الأهلي مع ريهام حمدي: ${title}.`;
+          out.push({
+            id: createArticleId(sourceUrl, normalizeTitleKey(title)),
+            title,
+            excerpt: leadPara.slice(0, 170),
+            category: categorizeArabicArticle(title, ''),
+            dateLabel: formatRelativeArabicDate(publishedAt),
+            publishedAt,
+            readTimeMinutes: 2,
+            author: 'ريهام حمدي',
+            sourceName: info?.authorName ? `ريهام حمدي · ${info.authorName}` : 'ريهام حمدي',
+            sourceUrl,
+            image: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+            imageAlt: title,
+            videoId,
+            videoEmbedUrl: `https://www.youtube.com/embed/${videoId}?rel=0`,
+            videoSourceLabel: info?.authorName || 'ريهام حمدي',
+            isLive: true,
+            body: [
+              leadPara,
+              'يمكنك تشغيل ومشاهدة الفقرة الكاملة مباشرة داخل التطبيق.',
+            ],
+          });
+          break;
+        }
+      }
+    } catch {
+      // Ignore optional YouTube search error
+    }
+  }
+
+  return out;
+}
+
+// ============================================================
+// STANDINGS, MATCHES & SCORERS PARSERS (with REAL team logos!)
+// ============================================================
+function parseFilgoalStandingsTable(tableHtml: string): LiveStandingRow[] {
+  const rowBlocks = tableHtml.split(/class="fg_rw(?:\s+active)?"/i).slice(1);
+  const rows: LiveStandingRow[] = [];
+
+  for (const rBlock of rowBlocks) {
+    const teamMatch = rBlock.match(/<a[^>]+href="\/teams\/(\d+)\/[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!teamMatch) continue;
+    const teamId = teamMatch[1];
+    const teamName = stripHtmlTags(teamMatch[2]);
+    if (!teamName) continue;
+
+    const logoMatch = rBlock.match(/src="((?:https?:)?\/\/semedia\.filgoal\.com\/Photos\/Team\/[^"]+)"/i);
+    const logoUrl = logoMatch?.[1]
+      ? sanitizeExternalUrl(logoMatch[1]) ?? undefined
+      : `https://semedia.filgoal.com/Photos/Team/Medium/${teamId}.png`;
+
+    const cells = [...rBlock.matchAll(/<div\s+class="fg_cl[^"]*"[^>]*>([\s\S]*?)<\/div>/gi)].map(
+      (m) => stripHtmlTags(m[1])
+    );
+    if (cells.length < 11) continue;
+
+    rows.push({
+      position: Number(cells[0]) || rows.length + 1,
+      team: {
+        name: teamName,
+        logoUrl,
+        isAhly: teamId === '1' || /^الأهلي$|^الاهلي$/.test(teamName),
+      },
+      played: Number(cells[2]) || 0,
+      won: Number(cells[5]) || 0,
+      lost: Number(cells[6]) || 0,
+      drawn: Number(cells[7]) || 0,
+      goalsFor: Number(cells[8]) || 0,
+      goalsAgainst: Number(cells[9]) || 0,
+      points: Number(cells[10]) || 0,
+      form: [],
+    });
+  }
+
+  return rows;
+}
+
+function parseFilgoalMatchCards(
+  html: string,
+  status: 'upcoming' | 'finished'
+): LiveMatchItem[] {
+  const parts = html.split('class="cin_cntnr"').slice(1);
+  const items: LiveMatchItem[] = [];
+
+  for (let i = 0; i < parts.length; i++) {
+    const block = parts[i].slice(0, 3500);
+    const compRaw = stripHtmlTags(
+      block.match(/<p>\s*<a[^>]*>([\s\S]*?)<\/a>\s*<\/p>/i)?.[1] ?? ''
+    );
+    const competition = normalizeCompetition(compRaw);
+
+    const homeSection = block.match(/<div\s+class="f">([\s\S]*?)<\/div>/i)?.[1] ?? '';
+    const awaySection = block.match(/<div\s+class="s">([\s\S]*?)<\/div>/i)?.[1] ?? '';
+
+    const homeName = stripHtmlTags(homeSection.match(/<strong>([\s\S]*?)<\/strong>/i)?.[1] ?? '');
+    const awayName = stripHtmlTags(awaySection.match(/<strong>([\s\S]*?)<\/strong>/i)?.[1] ?? '');
+    if (!homeName || !awayName) continue;
+    if (/^[\s.\-_•·]+$/.test(homeName) || /^[\s.\-_•·]+$/.test(awayName)) continue;
+
+    const homeLogoRaw = homeSection.match(/src="([^"]+)"/i)?.[1] ?? '';
+    const awayLogoRaw = awaySection.match(/src="([^"]+)"/i)?.[1] ?? '';
+    const homeLogoUrl = homeLogoRaw ? sanitizeExternalUrl(homeLogoRaw) ?? undefined : undefined;
+    const awayLogoUrl = awayLogoRaw ? sanitizeExternalUrl(awayLogoRaw) ?? undefined : undefined;
+
+    const homeScoreRaw = stripHtmlTags(homeSection.match(/<b>([\s\S]*?)<\/b>/i)?.[1] ?? '');
+    const awayScoreRaw = stripHtmlTags(awaySection.match(/<b>([\s\S]*?)<\/b>/i)?.[1] ?? '');
+    const homeScoreNum = /^\d+$/.test(homeScoreRaw) ? Number(homeScoreRaw) : undefined;
+    const awayScoreNum = /^\d+$/.test(awayScoreRaw) ? Number(awayScoreRaw) : undefined;
+
+    const dateMatch = block.match(/(\d{1,2}-\d{1,2}-\d{4}\s*[-–]\s*\d{1,2}:\d{2})/);
+    const auxBlock = block.match(/<div\s+class="match-aux">([\s\S]{0,900})/i)?.[1] ?? '';
+    const auxSpans = [...auxBlock.matchAll(/<span[^>]*>([\s\S]*?)<\/span>/gi)].map((m) =>
+      stripHtmlTags(m[1])
+    );
+
+    const stadium = auxSpans.find((s) => /ستاد|ملعب|استاد/.test(s)) || 'يُحدد لاحقاً';
+    const dateSpan = dateMatch?.[1] || auxSpans.find((s) => /\d{1,2}-\d{1,2}-\d{4}/.test(s)) || '';
+    const dateInfo = parseMatchDateToIso(dateSpan);
+
+    const matchIdMatch = block.match(/\/matches\/(\d+)\//);
+    const filgoalId = matchIdMatch?.[1];
+    const id = filgoalId ? `fg-m-${filgoalId}` : `fg-${status}-${i}`;
+
+    const isHomeAhly = /الأهلي|الاهلي/.test(homeName) && !/البنك/.test(homeName);
+    const isAwayAhly = /الأهلي|الاهلي/.test(awayName) && !/البنك/.test(awayName);
+
+    items.push({
+      id,
+      filgoalId,
+      status,
+      competition,
+      round:
+        competition === 'كأس الكونفدرالية' || competition === 'دوري أبطال أفريقيا'
+          ? 'دور المجموعات'
+          : compRaw || competition,
+      dateLabel: dateInfo.dateLabel,
+      timeLabel: status === 'finished' ? 'انتهت' : dateInfo.timeLabel,
+      isoDate: dateInfo.isoDate,
+      stadium,
+      channel: defaultChannelForComp(competition),
+      homeTeam: {name: homeName, logoUrl: homeLogoUrl, isAhly: isHomeAhly},
+      awayTeam: {name: awayName, logoUrl: awayLogoUrl, isAhly: isAwayAhly},
+      homeScore: status === 'finished' ? (homeScoreNum ?? 0) : undefined,
+      awayScore: status === 'finished' ? (awayScoreNum ?? 0) : undefined,
+      summary:
+        status === 'finished'
+          ? `انتهت مباراة ${homeName} و${awayName} ضمن ${competition}.`
+          : `مواجهة مرتقبة بين ${homeName} و${awayName} ضمن ${competition}.`,
+    });
+  }
+
+  return items;
+}
+
+function parseFilgoalScorers(html: string, ahlyOnly = false): LiveScorerRow[] {
+  const rowBlocks = html.split(/class="fg_rw"/i).slice(1);
+  const rows: LiveScorerRow[] = [];
+  const seen = new Set<string>();
+
+  for (const rBlock of rowBlocks) {
+    if (!rBlock.includes('/persons/')) continue;
+    const photoMatch = rBlock.match(/src="((?:https?:)?\/\/semedia\.filgoal\.com\/Photos\/Person\/[^"]+)"/i);
+    const photoUrl = photoMatch?.[1] ? sanitizeExternalUrl(photoMatch[1]) ?? undefined : undefined;
+
+    const spanBlock = rBlock.match(/<span>([\s\S]*?)<\/span>/i)?.[1] ?? '';
+    const playerName = stripHtmlTags(spanBlock.match(/<b>([\s\S]*?)<\/b>/i)?.[1] ?? '');
+    const rawTeam = stripHtmlTags(spanBlock.replace(/<b>[\s\S]*?<\/b>/i, '')).trim();
+    const teamName = rawTeam || (ahlyOnly ? 'الأهلي' : '');
+    const isAhly = ahlyOnly || (/الأهلي|الاهلي/.test(teamName) && !/البنك/.test(teamName));
+
+    if (ahlyOnly && !isAhly) continue;
+
+    const t2Cells = [...rBlock.matchAll(/<div\s+class="fg_cl\s+t2"[^>]*>([\s\S]*?)<\/div>/gi)].map(
+      (m) => Number(stripHtmlTags(m[1]))
+    );
+    const goalsNum = t2Cells[0];
+    const matchesNum = Number.isFinite(t2Cells[1]) ? t2Cells[1] : 0;
+
+    if (!playerName || !teamName || !Number.isFinite(goalsNum) || goalsNum <= 0) continue;
+    if (seen.has(playerName)) continue;
+    seen.add(playerName);
+
+    rows.push({
+      rank: 0,
+      player: playerName,
+      team: ahlyOnly ? 'الأهلي' : teamName,
+      photoUrl,
+      isAhly,
+      goals: goalsNum,
+      assists: 0,
+      matches: matchesNum,
+    });
+  }
+
+  rows.sort((a, b) => b.goals - a.goals || a.matches - b.matches);
+  return rows.slice(0, ahlyOnly ? 20 : 12).map((r, idx) => ({...r, rank: idx + 1}));
+}
+
+// ============================================================
+// DEEP MATCH DETAIL PARSER (Events, Highlights, Official/Expected Lineup, Photos, Ratings)
+// ============================================================
+const matchDetailCache = new Map<string, {data: LiveMatchDetail; updatedAt: number}>();
+
+function classifyFilgoalEventTitle(title: string): MatchEventType {
+  if (/إلغاء|الغاء|ملغي|ملغى|هدف.*تسلل|هدف غير صحيح/.test(title)) return 'var_cancel';
+  if (/مراجعة.*فار|فحص.*فار|العودة للفار|تقنية الفيديو|حكم الفار|\bVAR\b/i.test(title)) return 'var_review';
+  if (/تسلل/.test(title)) return 'var_cancel';
+  if (/إهدار.*جزاء|ضياع.*جزاء|ضائعة.*جزاء|ضربة جزاء ضائعة|ركلة جزاء ضائعة|مهدرة.*جزاء|أضاع.*جزاء|اضاع.*جزاء|تصد.*جزاء/.test(title)) {
+    return 'penalty_miss';
+  }
+  if (/ركلة جزاء|ضربة جزاء/.test(title)) return 'penalty';
+  if (/هدف/.test(title)) return 'goal';
+  if (/بطاقة حمراء|طرد|إنذار ثاني|انذار ثاني|كارت أحمر/.test(title)) return 'red';
+  if (/بطاقة صفراء|إنذار|انذار|كارت أصفر/.test(title)) return 'yellow';
+  if (/تبديل|تغيير/.test(title)) return 'sub';
+  return 'half';
+}
+
+function normalizeFilgoalPosition(posName?: string, posId?: number): 'GK' | 'DEF' | 'MID' | 'FWD' {
+  const txt = (posName || '').trim();
+  if (posId === 1 || /حارس/.test(txt)) return 'GK';
+  if (posId === 2 || /مدافع|دفاع|ظهير|قلب/.test(txt)) return 'DEF';
+  if (posId === 4 || /مهاجم|هجوم|جناح/.test(txt)) return 'FWD';
+  return 'MID';
+}
+
+function extractFilgoalViewModel(html: string): Record<string, any> | null {
+  const marker = html.indexOf('var viewModelData = {');
+  if (marker < 0) return null;
+  const start = html.indexOf('{', marker);
+  if (start < 0) return null;
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < html.length; i++) {
+    const c = html[i];
+    if (esc) {
+      esc = false;
+      continue;
+    }
+    if (c === '\\') {
+      esc = true;
+      continue;
+    }
+    if (c === '"') {
+      inStr = !inStr;
+      continue;
+    }
+    if (inStr) continue;
+    if (c === '{') depth++;
+    else if (c === '}') {
+      depth--;
+      if (depth === 0) {
+        try {
+          return JSON.parse(html.slice(start, i + 1)) as Record<string, any>;
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function normalizeFilgoalLogo(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.endsWith('/.png')) return undefined;
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return undefined;
+}
+
+// ============================================================
+// Yalla Shoot (YSscores) Live Match & Event Parser + Timeline Builder
+// ============================================================
+interface YsMatchSummary {
+  ysMatchId: string;
+  homeName: string;
+  awayName: string;
+  statusCode: number; // 0 upcoming, 1-3 live, 4 finished
+}
+
+interface YsLiveDetail {
+  ysMatchId: string;
+  homeName: string;
+  awayName: string;
+  source: 'yallashoot';
+  homeScore?: number;
+  awayScore?: number;
+  statusText: string;
+  matchStatusIndicator: 1 | 2 | 3;
+  events: LiveMatchEvent[];
+  updatedAt: string;
+}
+
+const YS_SCHEDULE_TTL_MS = 60 * 1000;
+const YS_DETAIL_TTL_MS = 2500;
+let ysScheduleCache: {items: YsMatchSummary[]; updatedAtMs: number} | null = null;
+let ysScheduleInFlight: Promise<YsMatchSummary[]> | null = null;
+const ysDetailCache = new Map<string, {data: YsLiveDetail; updatedAtMs: number}>();
+const ysDetailInFlight = new Map<string, Promise<YsLiveDetail | null>>();
+
+function normMatchTeamName(s: string): string {
+  return s
+    .trim()
+    .toLowerCase()
+    .replace(/[\u0640\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/بتروجيت/g, 'بتروجت')
+    .replace(/\b(نادي|فريق|fc|sc|club|sporting)\b/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function teamNamesMatch(aRaw: string, bRaw: string): boolean {
+  const a = normMatchTeamName(aRaw);
+  const b = normMatchTeamName(bRaw);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const isBankA = a.includes('بنك');
+  const isBankB = b.includes('بنك');
+  if (isBankA !== isBankB) return false;
+  const isAhlyA = a.includes('اهلي');
+  const isAhlyB = b.includes('اهلي');
+  if (isAhlyA && isAhlyB) return true;
+  const stripAl = (x: string) => x.replace(/\bال/g, '').replace(/غ/g, 'ج');
+  const sa = stripAl(a);
+  const sb = stripAl(b);
+  if (sa.includes(sb) || sb.includes(sa)) return true;
+  const noise = new Set(['السويس', 'الشرقية', 'شرقية', 'سويس', 'رياضي', 'بيضاوي', 'سكندري']);
+  const tokensA = sa.split(' ').filter((t) => t.length >= 3 && !noise.has(t));
+  const tokensB = sb.split(' ').filter((t) => t.length >= 3 && !noise.has(t));
+  return tokensA.some((t) => tokensB.includes(t));
+}
+
+function normPlayerKey(s: string): string {
+  return s
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ');
+}
+
+function playersMatch(aRaw: string, bRaw: string): boolean {
+  const a = normPlayerKey(aRaw);
+  const b = normPlayerKey(bRaw);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const aNoSpace = a.replace(/\s+/g, '');
+  const bNoSpace = b.replace(/\s+/g, '');
+  if (aNoSpace === bNoSpace) return true;
+  if (aNoSpace.length >= 6 && bNoSpace.length >= 6) {
+    if (aNoSpace.includes(bNoSpace) || bNoSpace.includes(aNoSpace)) return true;
+  }
+  const ta = a.split(' ').filter((t) => t.length >= 3);
+  const tb = b.split(' ').filter((t) => t.length >= 3);
+  if (ta.length >= 2 && tb.length >= 2) {
+    const stripPrefix = (t: string) => t.replace(/^ال/, '');
+    const sa = ta.map(stripPrefix);
+    const sb = tb.map(stripPrefix);
+    const shared = sa.filter((t) => sb.includes(t));
+    if (shared.length >= 2 || (sa[0] === sb[0] && sa[sa.length - 1] === sb[sb.length - 1])) {
+      return true;
+    }
+  }
+  const hasArA = /[\u0600-\u06FF]/.test(a);
+  const hasEnA = /[a-z]/i.test(a);
+  const hasArB = /[\u0600-\u06FF]/.test(b);
+  const hasEnB = /[a-z]/i.test(b);
+  if ((hasArA && hasEnB) || (hasEnA && hasArB)) {
+    const arStr = hasArA ? aRaw : bRaw;
+    const enStr = hasArA ? bRaw : aRaw;
+    for (const alias of PLAYER_AR_EN_ALIASES) {
+      if (alias.ar.test(arStr) && alias.en.test(enStr)) return true;
+    }
+  }
+  return false;
+}
+
+function upgradeYsPlayerImg(url?: string): string | undefined {
+  if (!url || !/^https?:\/\//i.test(url)) return undefined;
+  return url.replace('/player/48/', '/player/150/');
+}
+
+function parseYsEventType(eventName: string, statusCode: string): LiveMatchEvent['type'] {
+  const t = eventName.replace(/\s+/g, ' ').trim();
+  if (statusCode === '7' || /إلغاء|الغاء|ملغي|ملغى/.test(t)) return 'var_cancel';
+  if (/فار|VAR|تقنية الفيديو|فحص|مراجعة/i.test(t)) return 'var_review';
+  if (statusCode === '6' || /(ضربة|ركلة)\s*جزاء.*(مهدر|ضائع|ضاعت|أضاع|اضاع|تصد)/i.test(t)) {
+    return 'penalty_miss';
+  }
+  if (statusCode === '5' || /ضربة جزاء|ركلة جزاء/.test(t)) return 'penalty';
+  if (statusCode === '1' || /^هدف/.test(t)) return 'goal';
+  if (statusCode === '3' || /حمراء|طرد/.test(t)) return 'red';
+  if (statusCode === '2' || /صفراء|إنذار|انذار/.test(t)) return 'yellow';
+  if (statusCode === '8' || /تبديل/.test(t)) return 'sub';
+  return 'goal';
+}
+
+async function fetchYsSchedule(force = false): Promise<YsMatchSummary[]> {
+  const now = Date.now();
+  if (!force && ysScheduleCache && now - ysScheduleCache.updatedAtMs < YS_SCHEDULE_TTL_MS) {
+    return ysScheduleCache.items;
+  }
+  if (ysScheduleInFlight) return ysScheduleInFlight;
+
+  ysScheduleInFlight = (async () => {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      let html = '';
+      try {
+        const res = await fetch('https://www.ysscores.com/ar/team/101745/Al-Ahly-FC', {
+          signal: controller.signal,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            Accept: 'text/html,application/xhtml+xml',
+            'Accept-Language': 'ar,en;q=0.8',
+          },
+        });
+        if (!res.ok) return ysScheduleCache?.items ?? [];
+        html = await res.text();
+      } finally {
+        clearTimeout(timer);
+      }
+
+      const items: YsMatchSummary[] = [];
+      const seen = new Set<string>();
+      const anchorRegex = /<a[^>]+href="[^"]*\/ar\/match\/(\d+)\/[^"]*"[^>]*>/gi;
+      for (const m of html.matchAll(anchorRegex)) {
+        const ysMatchId = m[1];
+        if (seen.has(ysMatchId)) continue;
+        const tag = m[0];
+        const homeName = decodeHtmlEntities(tag.match(/home_name="([^"]*)"/i)?.[1] ?? '').trim();
+        const awayName = decodeHtmlEntities(tag.match(/away_name="([^"]*)"/i)?.[1] ?? '').trim();
+        const statusCode = Number(tag.match(/data-status="(\d+)"/i)?.[1] ?? 0);
+        if (!homeName || !awayName) continue;
+        seen.add(ysMatchId);
+        items.push({ysMatchId, homeName, awayName, statusCode});
+      }
+
+      if (items.length > 0) {
+        ysScheduleCache = {items, updatedAtMs: Date.now()};
+      }
+      return ysScheduleCache?.items ?? items;
+    } catch {
+      return ysScheduleCache?.items ?? [];
+    } finally {
+      ysScheduleInFlight = null;
+    }
+  })();
+
+  return ysScheduleInFlight;
+}
+
+async function fetchYsMatchLive(
+  ysMatchId: string,
+  meta?: {homeName?: string; awayName?: string}
+): Promise<YsLiveDetail | null> {
+  const now = Date.now();
+  const cached = ysDetailCache.get(ysMatchId);
+  if (cached && now - cached.updatedAtMs < YS_DETAIL_TTL_MS) {
+    return cached.data;
+  }
+  const existing = ysDetailInFlight.get(ysMatchId);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      let html = '';
+      try {
+        const res = await fetch(
+          `https://www.ysscores.com/ar/get_match_detail?match_id=${encodeURIComponent(ysMatchId)}`,
+          {
+            signal: controller.signal,
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+              'X-Requested-With': 'XMLHttpRequest',
+              Accept: 'text/html,*/*;q=0.8',
+              'Accept-Language': 'ar,en;q=0.8',
+              'Cache-Control': 'no-cache',
+            },
+          }
+        );
+        if (!res.ok) return cached?.data ?? null;
+        html = await res.text();
+      } finally {
+        clearTimeout(timer);
+      }
+
+      let homeName = meta?.homeName || '';
+      let awayName = meta?.awayName || '';
+      if (!homeName || !awayName) {
+        const hTeamM = html.match(/class="right-team[^"]*"[\s\S]{0,300}?<h3[^>]*>([\s\S]*?)<\/h3>/i);
+        const aTeamM = html.match(/class="left-team[^"]*"[\s\S]{0,300}?<h3[^>]*>([\s\S]*?)<\/h3>/i);
+        if (hTeamM) homeName = stripHtmlTags(hTeamM[1]).trim();
+        if (aTeamM) awayName = stripHtmlTags(aTeamM[1]).trim();
+      }
+
+      let homeScore: number | undefined;
+      let awayScore: number | undefined;
+      let statusText = '';
+      const mainResultM = html.match(/class="main-result"[^>]*>([\s\S]{0,600}?)<\/div>/i);
+      if (mainResultM) {
+        const block = mainResultM[1];
+        const bScores = [...block.matchAll(/<b[^>]*>\s*(\d+)\s*<\/b>/gi)].map((x) => Number(x[1]));
+        if (bScores.length >= 2) {
+          homeScore = bScores[0];
+          awayScore = bScores[1];
+        }
+        const spanM = block.match(/<span[^>]*>([\s\S]*?)<\/span>/i);
+        statusText = spanM ? stripHtmlTags(spanM[1]).trim() : '';
+      }
+
+      let matchStatusIndicator: 1 | 2 | 3 = 1;
+      if (/انتهت|نهاية المباراة|FT/i.test(statusText)) {
+        matchStatusIndicator = 3;
+      } else if (
+        /الشوط|استراحة|بدأت|مباشر|الوقت الإضافي|ركلات الترجيح|HT|\d+['’]/i.test(statusText) ||
+        (homeScore !== undefined && awayScore !== undefined)
+      ) {
+        matchStatusIndicator = 2;
+      }
+
+      const rawEvents: LiveMatchEvent[] = [];
+      const seenEv = new Set<string>();
+
+      // Iterate every match-event-item block so we get time + extraTime (+6 / +8), comm_pop attributes, and subtitle reason
+      const blocks = html.split(/<div[^>]*class="match-event-item/i).slice(1);
+      for (const rawBlock of blocks) {
+        const clsEnd = rawBlock.indexOf('"');
+        const itemCls = clsEnd >= 0 ? rawBlock.slice(0, clsEnd) : '';
+        const block = rawBlock;
+
+        if (itemCls.includes('start-end-match')) {
+          const text = stripHtmlTags(block.replace(/<svg[\s\S]*?<\/svg>/g, ' '))
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/^\d+\s*-\s*\d+\s*/, '')
+            .trim();
+          if (text && /بدأت|الشوط|استراحة|انتهت|نهاية/.test(text)) {
+            const pKey = `half-${text}`;
+            if (!seenEv.has(pKey)) {
+              seenEv.add(pKey);
+              rawEvents.push({
+                minute: 0,
+                type: 'half',
+                teamSide: 'neutral',
+                player: text,
+              });
+            }
+          }
+          continue;
+        }
+
+        const popM = block.match(/<a[^>]+class="[^"]*comm_pop[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
+        if (!popM) continue;
+        const tag = popM[0];
+        const popInner = popM[1];
+
+        const eventId = tag.match(/event_id="([^"]*)"/i)?.[1] ?? '';
+        const eventName = decodeHtmlEntities(tag.match(/event_name="([^"]*)"/i)?.[1] ?? '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const statusCode = tag.match(/status="([^"]*)"/i)?.[1] ?? '';
+        const playerA = decodeHtmlEntities(tag.match(/player_a="([^"]*)"/i)?.[1] ?? '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const playerS = decodeHtmlEntities(tag.match(/player_s="([^"]*)"/i)?.[1] ?? '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const playerAImg = upgradeYsPlayerImg(tag.match(/player_a_image="([^"]*)"/i)?.[1]);
+        const minAttr = tag.match(/\bmin="([^"]*)"/i)?.[1] ?? '0';
+        const teamSide: 'home' | 'away' = tag.includes('team-b') ? 'away' : 'home';
+
+        if (/فرصة ضائعة|في العارضة|القائم|تسلل/.test(eventName)) continue;
+
+        const type = parseYsEventType(eventName, statusCode);
+        if (!playerA && type !== 'var_review') continue;
+
+        // Parse minute & extraMinute from <div class="time"> (contains "+6", "+8", etc.)
+        const timeDiv = block.match(/<div[^>]*class="time[^"]*"[^>]*>([\s\S]*?)<\/div>/i)?.[1] ?? '';
+        const timeText = stripHtmlTags(timeDiv).replace(/[’']/g, ' ').replace(/\s+/g, ' ').trim();
+        const timeParts = timeText.match(/(\d+)(?:\s*\+\s*(\d+))?/);
+        const attrParts = minAttr.match(/(\d+)(?:\s*\+\s*(\d+))?/);
+        const minute = timeParts ? Number(timeParts[1]) : attrParts ? Number(attrParts[1]) : 0;
+        const extraMinute = timeParts?.[2]
+          ? Number(timeParts[2])
+          : attrParts?.[2]
+            ? Number(attrParts[2])
+            : undefined;
+
+        const subtitle = stripHtmlTags(
+          popInner.match(/<span[^>]*class="[^"]*subtitle[^"]*"[^>]*>([\s\S]*?)<\/span>/i)?.[1] ?? ''
+        )
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        const dedupeKey = eventId ? `id-${eventId}` : `${type}-${minute}-${extraMinute ?? 0}-${playerA}-${teamSide}`;
+        if (seenEv.has(dedupeKey)) continue;
+        seenEv.add(dedupeKey);
+
+        let detail = eventName || undefined;
+        if ((type === 'goal' || type === 'penalty') && playerS) {
+          detail = `${eventName || 'هدف'} · صناعة: ${playerS}`;
+        } else if (type === 'penalty_miss') {
+          detail = subtitle && subtitle !== eventName ? `ضربة جزاء ضائعة · ${subtitle}` : 'ضربة جزاء ضائعة';
+        } else if (type === 'var_cancel') {
+          detail = subtitle && subtitle !== eventName ? `هدف ملغي · ${subtitle}` : 'هدف ملغي';
+        } else if (type === 'yellow') {
+          detail = subtitle && subtitle !== eventName ? `بطاقة صفراء · ${subtitle}` : 'بطاقة صفراء';
+        } else if (type === 'red') {
+          detail = subtitle && subtitle !== eventName ? `بطاقة حمراء · ${subtitle}` : 'بطاقة حمراء';
+        } else if (type === 'var_review') {
+          detail = subtitle || 'مراجعة الفار (VAR)';
+        } else if (type === 'sub') {
+          detail = 'تبديل';
+        }
+
+        // Note: In YS status="8" substitutions, player_s is the incoming sub and player_a is the outgoing starter
+        const evPlayer = type === 'sub' ? playerS || playerA || eventName : playerA || eventName;
+        const evPlayerOut = type === 'sub' ? (playerS && playerA ? playerA : undefined) : undefined;
+
+        rawEvents.push({
+          minute,
+          extraMinute,
+          type,
+          teamSide: type === 'var_review' ? 'neutral' : teamSide,
+          player: evPlayer,
+          playerOut: evPlayerOut,
+          playerPhoto: type === 'sub' ? undefined : playerAImg,
+          detail,
+        });
+      }
+
+      const detail: YsLiveDetail = {
+        ysMatchId,
+        homeName,
+        awayName,
+        source: 'yallashoot',
+        homeScore,
+        awayScore,
+        statusText,
+        matchStatusIndicator,
+        events: buildChronologicalMatchTimeline(rawEvents, matchStatusIndicator === 3),
+        updatedAt: new Date().toISOString(),
+      };
+
+      ysDetailCache.set(ysMatchId, {data: detail, updatedAtMs: Date.now()});
+      return detail;
+    } catch {
+      return cached?.data ?? null;
+    } finally {
+      ysDetailInFlight.delete(ysMatchId);
+    }
+  })();
+
+  ysDetailInFlight.set(ysMatchId, promise);
+  return promise;
+}
+
+async function resolveYsMatchLive(params: {
+  ysMatchId?: string;
+  home?: string;
+  away?: string;
+  statusHint?: string;
+}): Promise<YsLiveDetail | null> {
+  let ysMatchId = params.ysMatchId && /^\d{4,12}$/.test(params.ysMatchId) ? params.ysMatchId : '';
+  let matchedSummary: YsMatchSummary | undefined;
+
+  if (!ysMatchId) {
+    const schedule = await fetchYsSchedule(false);
+    if (params.home && params.away) {
+      const candidates = schedule.filter(
+        (s) =>
+          (teamNamesMatch(s.homeName, params.home!) && teamNamesMatch(s.awayName, params.away!)) ||
+          (teamNamesMatch(s.homeName, params.away!) && teamNamesMatch(s.awayName, params.home!))
+      );
+      if (params.statusHint === 'finished') {
+        matchedSummary = candidates.find((c) => c.statusCode === 4) ?? candidates[0];
+      } else {
+        matchedSummary =
+          candidates.find((c) => c.statusCode >= 1 && c.statusCode <= 3) ??
+          candidates.find((c) => c.statusCode === 0) ??
+          candidates[0];
+      }
+      ysMatchId = matchedSummary?.ysMatchId ?? '';
+    }
+  }
+
+  if (!ysMatchId) return null;
+  return fetchYsMatchLive(
+    ysMatchId,
+    matchedSummary ? {homeName: matchedSummary.homeName, awayName: matchedSummary.awayName} : undefined
+  );
+}
+
+const EVENT_TYPE_PRIORITY: Record<LiveMatchEvent['type'], number> = {
+  goal: 1,
+  penalty: 2,
+  penalty_miss: 3,
+  var_cancel: 4,
+  var_review: 5,
+  red: 6,
+  yellow: 7,
+  sub: 8,
+  half: 0,
+};
+
+function buildChronologicalMatchTimeline(
+  rawEvents: LiveMatchEvent[],
+  isFinished: boolean
+): LiveMatchEvent[] {
+  let hasRawKickoff = false;
+  let hasRawHalfTime = false;
+  let hasRawSecondHalf = false;
+  let hasRawFullTime = false;
+
+  const nonHalf: LiveMatchEvent[] = [];
+
+  for (const ev of rawEvents) {
+    if (ev.type === 'half') {
+      const label = ev.player || '';
+      if (/بدأت|بداية المباراة|الشوط الاول|الشوط الأول/.test(label)) hasRawKickoff = true;
+      if (/نهاية الشوط|استراحة/.test(label)) hasRawHalfTime = true;
+      if (/الشوط الثاني/.test(label)) hasRawSecondHalf = true;
+      if (/انتهت|نهاية المباراة/.test(label)) hasRawFullTime = true;
+      continue;
+    }
+    nonHalf.push(ev);
+  }
+
+  // Smart deduplication across FilGoal & secondary feeds
+  const deduped: LiveMatchEvent[] = [];
+  for (const ev of nonHalf) {
+    const existingIdx = deduped.findIndex((other) => {
+      if (other.teamSide !== ev.teamSide) return false;
+      if (!playersMatch(other.player, ev.player)) return false;
+      const sameCategory =
+        other.type === ev.type ||
+        ((other.type === 'goal' || other.type === 'penalty') &&
+          (ev.type === 'goal' || ev.type === 'penalty'));
+      if (!sameCategory) return false;
+      return Math.abs(other.minute - ev.minute) <= 2;
+    });
+
+    if (existingIdx >= 0) {
+      const prev = deduped[existingIdx];
+      deduped[existingIdx] = {
+        ...prev,
+        type: prev.type === 'penalty' || ev.type === 'penalty' ? 'penalty' : prev.type,
+        minute: Math.min(prev.minute, ev.minute) || prev.minute,
+        extraMinute: prev.extraMinute ?? ev.extraMinute,
+        playerPhoto: prev.playerPhoto || ev.playerPhoto,
+        playerOut: prev.playerOut || ev.playerOut,
+        detail:
+          (ev.detail?.length ?? 0) > (prev.detail?.length ?? 0) ? ev.detail : prev.detail,
+      };
+    } else {
+      deduped.push(ev);
+    }
+  }
+
+  const sortAsc = (a: LiveMatchEvent, b: LiveMatchEvent) => {
+    const ta = a.minute * 100 + (a.extraMinute ?? 0);
+    const tb = b.minute * 100 + (b.extraMinute ?? 0);
+    if (ta !== tb) return ta - tb;
+    return (EVENT_TYPE_PRIORITY[a.type] ?? 9) - (EVENT_TYPE_PRIORITY[b.type] ?? 9);
+  };
+
+  const firstHalf = deduped.filter((e) => e.minute <= 45).sort(sortAsc);
+  const secondHalf = deduped.filter((e) => e.minute >= 46).sort(sortAsc);
+
+  const showSecondHalf = isFinished || secondHalf.length > 0 || hasRawSecondHalf || hasRawFullTime;
+  const showHalfTime = showSecondHalf || hasRawHalfTime;
+  const showKickoff = isFinished || firstHalf.length > 0 || showHalfTime || hasRawKickoff;
+  const showFullTime = isFinished || hasRawFullTime;
+
+  const timeline: LiveMatchEvent[] = [];
+  if (showKickoff) {
+    timeline.push({
+      minute: 0,
+      type: 'half',
+      teamSide: 'neutral',
+      player: 'بداية المباراة',
+    });
+  }
+  timeline.push(...firstHalf);
+  if (showHalfTime) {
+    timeline.push({
+      minute: 45,
+      type: 'half',
+      teamSide: 'neutral',
+      player: 'نهاية الشوط الأول',
+    });
+  }
+  if (showSecondHalf) {
+    timeline.push({
+      minute: 46,
+      type: 'half',
+      teamSide: 'neutral',
+      player: 'بداية الشوط الثاني',
+    });
+  }
+  timeline.push(...secondHalf);
+  if (showFullTime) {
+    timeline.push({
+      minute: 90,
+      type: 'half',
+      teamSide: 'neutral',
+      player: 'نهاية المباراة',
+    });
+  }
+
+  return timeline;
+}
+
+interface YsLineupResult {
+  status: 'official' | 'expected';
+  homeFormation?: string;
+  awayFormation?: string;
+  homePlayers: LiveLineupPlayer[];
+  awayPlayers: LiveLineupPlayer[];
+  homeBench: LiveLineupPlayer[];
+  awayBench: LiveLineupPlayer[];
+}
+
+const ysLineupCache = new Map<string, {data: YsLineupResult | null; updatedAtMs: number}>();
+
+function applyFormationLineIndices(players: LiveLineupPlayer[], formation?: string): LiveLineupPlayer[] {
+  if (!formation || players.length < 11) return players;
+  const alreadyHasLines = players.filter((p) => typeof p.lineIndex === 'number').length >= 9;
+  if (alreadyHasLines) return players;
+  const parts = formation
+    .trim()
+    .split(/[-–—\s]+/)
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  const sum = parts.reduce((acc, n) => acc + n, 0);
+  if (parts.length < 2 || sum !== players.length - 1) return players;
+
+  const gk = {...players[0], lineIndex: 0, position: players[0].position || 'GK'};
+  const out: LiveLineupPlayer[] = [gk];
+  let cursor = 1;
+  parts.forEach((count, idx) => {
+    const lineIdx = idx + 1;
+    const defaultPos =
+      idx === 0 ? 'DEF' : idx === parts.length - 1 ? 'FWD' : parts.length >= 4 && idx === 1 ? 'CDM' : 'MID';
+    for (let k = 0; k < count && cursor < players.length; k++) {
+      out.push({
+        ...players[cursor],
+        lineIndex: lineIdx,
+        position: defaultPos,
+      });
+      cursor++;
+    }
+  });
+  return out;
+}
+
+async function fetchYsMatchLineup(
+  ysMatchId: string,
+  fgHomeName: string,
+  fgAwayName: string
+): Promise<YsLineupResult | null> {
+  if (!ysMatchId) return null;
+  const cached = ysLineupCache.get(ysMatchId);
+  if (cached && Date.now() - cached.updatedAtMs < 2 * 60 * 1000) {
+    return cached.data;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    let rawJson: any = null;
+    try {
+      const res = await fetch(
+        `https://www.ysscores.com/ar/match_lineup?match_code=${encodeURIComponent(ysMatchId)}`,
+        {
+          signal: controller.signal,
+          headers: {
+            ...FETCH_HEADERS,
+            'X-Requested-With': 'XMLHttpRequest',
+            Accept: 'application/json, text/plain, */*',
+          },
+        }
+      );
+      if (!res.ok) return null;
+      const text = await res.text();
+      if (!text || text.trim() === '{}' || text.trim() === '[]') {
+        ysLineupCache.set(ysMatchId, {data: null, updatedAtMs: Date.now()});
+        return null;
+      }
+      rawJson = JSON.parse(text);
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const lineupObj = rawJson?.lineup;
+    const subsObj = rawJson?.substitutions;
+    const info = rawJson?.info;
+    if (!lineupObj || typeof lineupObj !== 'object') {
+      ysLineupCache.set(ysMatchId, {data: null, updatedAtMs: Date.now()});
+      return null;
+    }
+
+    const extractTeamPlayers = (teamBucketObj: any): {teamTitle: string; players: LiveLineupPlayer[]} => {
+      if (!teamBucketObj || typeof teamBucketObj !== 'object') return {teamTitle: '', players: []};
+      let teamTitle = '';
+      const players: LiveLineupPlayer[] = [];
+      const order: Array<{bucket: string; defaultPos: string; lineIndex: number}> = [
+        {bucket: 'G', defaultPos: 'GK', lineIndex: 0},
+        {bucket: 'D', defaultPos: 'DEF', lineIndex: 1},
+        {bucket: 'M', defaultPos: 'CDM', lineIndex: 2},
+        {bucket: 'F', defaultPos: 'AM', lineIndex: 3},
+        {bucket: 'S', defaultPos: 'FWD', lineIndex: 4},
+      ];
+
+      for (const {bucket, defaultPos, lineIndex} of order) {
+        const group = teamBucketObj[bucket];
+        if (!group || typeof group !== 'object') continue;
+        for (const item of Object.values(group) as any[]) {
+          const p = item?.player ?? item;
+          const name = String(p?.title || p?.name || '').trim();
+          if (!name) continue;
+          if (!teamTitle && p?.team?.title) teamTitle = String(p.team.title).trim();
+          const rawImg = typeof p?.image === 'string' ? p.image : undefined;
+          const photoUrl = rawImg
+            ? rawImg.replace('/player/64/', '/player/150/').replace('/player/48/', '/player/150/')
+            : undefined;
+          const rawRate = Number(item?.rating ?? p?.rating ?? item?.rate ?? p?.rate);
+          const rating =
+            Number.isFinite(rawRate) && rawRate > 0 ? Number(rawRate.toFixed(1)) : undefined;
+          players.push({
+            name,
+            position: defaultPos,
+            lineIndex,
+            number: Number(p?.player_number) || undefined,
+            photoUrl: photoUrl && /^https?:\/\//i.test(photoUrl) ? photoUrl : undefined,
+            rating,
+          });
+        }
+      }
+      return {teamTitle, players: players.slice(0, 11)};
+    };
+
+    const extractTeamBench = (teamSubsObj: any): LiveLineupPlayer[] => {
+      const subArr = Array.isArray(teamSubsObj?.sub) ? teamSubsObj.sub : [];
+      const out: LiveLineupPlayer[] = [];
+      for (const item of subArr) {
+        const p = item?.player ?? item;
+        const name = String(p?.title || p?.name || '').trim();
+        if (!name) continue;
+        const rawImg = typeof p?.image === 'string' ? p.image : undefined;
+        const photoUrl = rawImg
+          ? rawImg.replace('/player/64/', '/player/150/').replace('/player/48/', '/player/150/')
+          : undefined;
+        const rawRate = Number(item?.rating ?? p?.rating);
+        const rating =
+          Number.isFinite(rawRate) && rawRate > 0 ? Number(rawRate.toFixed(1)) : undefined;
+        const subMin = Number(item?.substitute_time);
+        const subPlus = Number(item?.substitute_plus);
+        const replacedRaw =
+          typeof item?.player_lineup === 'string'
+            ? item.player_lineup.trim()
+            : typeof item?.player_lineup?.title === 'string'
+              ? item.player_lineup.title.trim()
+              : '';
+        out.push({
+          name,
+          position: String(p?.position || '').trim() || undefined,
+          number: Number(p?.player_number) || undefined,
+          photoUrl: photoUrl && /^https?:\/\//i.test(photoUrl) ? photoUrl : undefined,
+          rating,
+          subInMinute: Number.isFinite(subMin) && subMin > 0 ? subMin : undefined,
+          subInExtraMinute: Number.isFinite(subPlus) && subPlus > 0 ? subPlus : undefined,
+          replacedPlayer: replacedRaw || undefined,
+        });
+      }
+      return out;
+    };
+
+    const homeTid = info?.home_team ? String(info.home_team) : '';
+    const awayTid = info?.away_team ? String(info.away_team) : '';
+    const teamKeys = Object.keys(lineupObj);
+    const keyA = homeTid && lineupObj[homeTid] ? homeTid : teamKeys[0];
+    const keyB = awayTid && lineupObj[awayTid] ? awayTid : teamKeys.find((k) => k !== keyA);
+
+    const parsedA = keyA ? extractTeamPlayers(lineupObj[keyA]) : {teamTitle: '', players: []};
+    const parsedB = keyB ? extractTeamPlayers(lineupObj[keyB]) : {teamTitle: '', players: []};
+    const benchA = keyA && subsObj?.[keyA] ? extractTeamBench(subsObj[keyA]) : [];
+    const benchB = keyB && subsObj?.[keyB] ? extractTeamBench(subsObj[keyB]) : [];
+
+    if (parsedA.players.length < 8 && parsedB.players.length < 8) {
+      ysLineupCache.set(ysMatchId, {data: null, updatedAtMs: Date.now()});
+      return null;
+    }
+
+    // Align parsed teams with FilGoal home/away order
+    const aMatchesHome = parsedA.teamTitle && teamNamesMatch(parsedA.teamTitle, fgHomeName);
+    const aMatchesAway = parsedA.teamTitle && teamNamesMatch(parsedA.teamTitle, fgAwayName);
+    const swapped = Boolean(aMatchesAway && !aMatchesHome);
+
+    const homePlayers = swapped ? parsedB.players : parsedA.players;
+    const awayPlayers = swapped ? parsedA.players : parsedB.players;
+    const homeBench = swapped ? benchB : benchA;
+    const awayBench = swapped ? benchA : benchB;
+
+    const rawHomeFmt = typeof info?.home_formation === 'string' ? info.home_formation.trim() : '';
+    const rawAwayFmt = typeof info?.away_formation === 'string' ? info.away_formation.trim() : '';
+    const homeFormation = (swapped ? rawAwayFmt : rawHomeFmt) || undefined;
+    const awayFormation = (swapped ? rawHomeFmt : rawAwayFmt) || undefined;
+
+    const status: 'official' | 'expected' =
+      Number(info?.type_formation) === 2 && Number(info?.match_status ?? 0) === 0
+        ? 'expected'
+        : 'official';
+
+    const result: YsLineupResult = {
+      status,
+      homeFormation,
+      awayFormation,
+      homePlayers,
+      awayPlayers,
+      homeBench,
+      awayBench,
+    };
+    ysLineupCache.set(ysMatchId, {data: result, updatedAtMs: Date.now()});
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+const highlightVideoCache = new Map<
+  string,
+  {video: LiveHighlightVideo | null; updatedAtMs: number}
+>();
+const highlightVideoInFlight = new Map<string, Promise<LiveHighlightVideo | null>>();
+let ahlyFilgoalVideosCache: {links: Array<{id: string; slug: string}>; updatedAtMs: number} | null = null;
+
+const TEAM_BILINGUAL_ALIASES: Array<{ar: RegExp; en: RegExp; enName: string}> = [
+  {ar: /اهلي|الأهلي/, en: /\bahly\b|\bahli\b/i, enName: 'Al Ahly'},
+  {ar: /رجاء/, en: /\braja\b/i, enName: 'Raja'},
+  {ar: /اغوستو|اجوستو|أغسطس|اغسطس/, en: /\bagosto\b|\bprimeiro\b/i, enName: '1 Agosto'},
+  {ar: /اسكو|كارا/, en: /\basko\b|\bkara\b/i, enName: 'ASKO Kara'},
+  {ar: /اتحاد/, en: /\bittihad\b/i, enName: 'Al Ittihad'},
+  {ar: /سيراميكا|كليوباترا/, en: /\bceramica\b|\bcleopatra\b/i, enName: 'Ceramica Cleopatra'},
+  {ar: /بترول|اسيوط/, en: /\bpetrol\b|\basyut\b/i, enName: 'Petrol Asyut'},
+  {ar: /محلة|غزل/, en: /\bmahalla\b|\bghazl\b/i, enName: 'Ghazl El Mahalla'},
+  {ar: /بيراميدز/, en: /\bpyramids\b/i, enName: 'Pyramids'},
+  {ar: /زمالك/, en: /\bzamalek\b/i, enName: 'Zamalek'},
+  {ar: /بتروجت|بتروجيت/, en: /\bpetrojet\b/i, enName: 'Petrojet'},
+  {ar: /جونة/, en: /\bgouna\b/i, enName: 'El Gouna'},
+  {ar: /انبي|إنبي/, en: /\benppi\b/i, enName: 'ENPPI'},
+  {ar: /مصري/, en: /\bmasry\b/i, enName: 'Al Masry'},
+  {ar: /مقاولون/, en: /\bmokawloon\b/i, enName: 'El Mokawloon'},
+  {ar: /اسماعيلي/, en: /\bismaily\b/i, enName: 'Ismaily'},
+  {ar: /سموحة/, en: /\bsmouha\b/i, enName: 'Smouha'},
+  {ar: /طلائع|جيش/, en: /\btalaea\b|\bgaish\b/i, enName: 'Talaea El Gaish'},
+  {ar: /مودرن|فيوتشر/, en: /\bmodern\b|\bfuture\b/i, enName: 'Modern Sport'},
+  {ar: /قناه|قناة/, en: /\bqanah\b/i, enName: 'El Qanah'},
+  {ar: /كيتارا/, en: /\bkitara\b/i, enName: 'Kitara'},
+  {ar: /سكة/, en: /\bsekka\b/i, enName: 'El Sekka El Hadid'},
+  {ar: /ابو قير|أبو قير/, en: /\babo\s*qir\b|\babu\s*qir\b/i, enName: 'Abo Qir'},
+  {ar: /\bزد\b|زد/, en: /\bzed\b/i, enName: 'ZED'},
+  {ar: /وادي دجلة|دجلة/, en: /\bdegla\b/i, enName: 'Wadi Degla'},
+  {ar: /حرس الحدود|حرس/, en: /\bharas\b/i, enName: 'Haras El Hodoud'},
+  {ar: /فاركو/, en: /\bpharco\b/i, enName: 'Pharco'},
+  {ar: /مقاصة/, en: /\bmakkasa\b|\bmaqassa\b/i, enName: 'Misr El Makkasa'},
+  {ar: /برشلونة/, en: /\bbarcelona\b/i, enName: 'Barcelona'},
+  {ar: /وداد/, en: /\bwydad\b/i, enName: 'Wydad'},
+  {ar: /ترجي/, en: /\besperance\b/i, enName: 'Esperance'},
+  {ar: /صن داونز/, en: /\bsundowns\b/i, enName: 'Sundowns'},
+  {ar: /هلال/, en: /\bhilal\b/i, enName: 'Al Hilal'},
+  {ar: /بركان/, en: /\bberkane\b/i, enName: 'RS Berkane'},
+  {ar: /سيمبا/, en: /\bsimba\b/i, enName: 'Simba'},
+  {ar: /ميامي/, en: /\bmiami\b/i, enName: 'Inter Miami'},
+  {ar: /بالميراس/, en: /\bpalmeiras\b/i, enName: 'Palmeiras'},
+  {ar: /بورتو/, en: /\bporto\b/i, enName: 'Porto'},
+  {ar: /باتشوكا/, en: /\bpachuca\b/i, enName: 'Pachuca'},
+  {ar: /ريال مدريد/, en: /\breal\s*madrid\b/i, enName: 'Real Madrid'},
+];
+
+function englishTeamHint(teamRaw: string): string {
+  const norm = normMatchTeamName(teamRaw);
+  for (const a of TEAM_BILINGUAL_ALIASES) {
+    if (a.ar.test(norm)) return a.enName;
+  }
+  return '';
+}
+
+function textContainsTeamName(haystackRaw: string, teamRaw: string): boolean {
+  const hay = normMatchTeamName(haystackRaw);
+  const team = normMatchTeamName(teamRaw);
+  if (!hay || !team) return false;
+  if (team.includes('بنك')) {
+    return hay.includes('بنك') || /\bbank\s*al\s*ahly\b|\bnational\s*bank\b/i.test(haystackRaw);
+  }
+  if (team.includes('اهلي')) {
+    return hay.includes('اهلي') || /\bahly\b|\bahli\b/i.test(haystackRaw);
+  }
+
+  for (const alias of TEAM_BILINGUAL_ALIASES) {
+    if (alias.ar.test(team)) {
+      if (alias.en.test(haystackRaw)) return true;
+    }
+  }
+
+  const stripAl = (x: string) => x.replace(/\bال/g, '').replace(/غ/g, 'ج');
+  const tokens = stripAl(team)
+    .split(' ')
+    .filter(
+      (t) =>
+        t.length >= 3 &&
+        ![
+          'السعودي',
+          'القطري',
+          'التونسي',
+          'المغربي',
+          'الجزائري',
+          'السكندري',
+          'الرياضي',
+          'البيضاوي',
+          'الشرقية',
+          'السويس',
+        ].includes(t)
+    );
+  const hayStripped = stripAl(hay);
+  return tokens.some((tok) => hayStripped.includes(tok));
+}
+
+function isOfficialHighlightChannel(channelRaw: string): boolean {
+  const ch = channelRaw.trim().toLowerCase();
+  if (!ch) return false;
+  return /^(kora\s*plus|كورة\s*بلس|koraplus|on\s*sport|ontime\s*sports?|أون\s*سبورت|اون\s*سبورت|أون\s*تايم|اون\s*تايم|bein\s*sports?|بين\s*سبورت|caf(\s*tv)?|confederation\s*of\s*african\s*football|fifa(\+|tv|\s*official)?|al\s*ahly(\s*sc)?|قناة\s*الأهلي|النادي\s*الأهلي|filgoal|في\s*الجول)(\s|$|-|\|)/i.test(
+    ch
+  );
+}
+
+async function getOfficialEmbedYoutubeInfo(videoId: string): Promise<{
+  ok: boolean;
+  authorName: string;
+  title: string;
+} | null> {
+  try {
+    const [oembedStr, embedHtml] = await Promise.all([
+      fetchTextSafe(
+        `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`,
+        5000
+      ),
+      fetchTextSafe(`https://www.youtube.com/embed/${videoId}`, 5000),
+    ]);
+    if (!oembedStr || !embedHtml) return null;
+    if (/"playableInEmbed"\s*:\s*false|UNPLAYABLE|Video unavailable/i.test(embedHtml)) {
+      return null;
+    }
+    const oembed = JSON.parse(oembedStr) as {author_name?: string; title?: string};
+    const authorName = String(oembed.author_name || '').trim();
+    if (!isOfficialHighlightChannel(authorName)) {
+      return null;
+    }
+    return {
+      ok: true,
+      authorName,
+      title: String(oembed.title || '').trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function extractYoutubeFromFilgoalVideoPage(videoPageId: string): Promise<{
+  videoId: string;
+  title?: string;
+} | null> {
+  const html = await fetchTextSafe(`https://www.filgoal.com/videos/${videoPageId}/`, 6000);
+  if (!html) return null;
+  const ytMatch = html.match(/(?:youtube\.com\/(?:embed|watch\?v=)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
+  if (!ytMatch) return null;
+  const titleMatch = stripHtmlTags(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ?? '');
+  return {videoId: ytMatch[1], title: titleMatch || undefined};
+}
+
+async function getAhlyFilgoalVideoLinks(): Promise<Array<{id: string; slug: string}>> {
+  if (ahlyFilgoalVideosCache && Date.now() - ahlyFilgoalVideosCache.updatedAtMs < 5 * 60 * 1000) {
+    return ahlyFilgoalVideosCache.links;
+  }
+  const html = await fetchTextSafe('https://www.filgoal.com/teams/1/videos', 7000);
+  const seen = new Set<string>();
+  const links: Array<{id: string; slug: string}> = [];
+  if (html) {
+    for (const m of html.matchAll(/href="\/videos\/(\d+)\/([^"]*)"/gi)) {
+      if (seen.has(m[1])) continue;
+      seen.add(m[1]);
+      let decodedSlug = m[2];
+      try {
+        decodedSlug = decodeURIComponent(m[2]);
+      } catch {
+        // ignore malformed escapes
+      }
+      links.push({id: m[1], slug: decodedSlug.replace(/-/g, ' ')});
+    }
+  }
+  ahlyFilgoalVideosCache = {links, updatedAtMs: Date.now()};
+  return links;
+}
+
+async function resolveMatchHighlightVideo(params: {
+  filgoalId: string;
+  matchHtml: string;
+  homeName: string;
+  awayName: string;
+  homeScore?: number;
+  awayScore?: number;
+}): Promise<LiveHighlightVideo | null> {
+  const cacheKey = params.filgoalId || `${params.homeName}-${params.awayName}`;
+  const cached = highlightVideoCache.get(cacheKey);
+  if (cached) {
+    const ttl = cached.video ? 30 * 60 * 1000 : 3 * 60 * 1000;
+    if (Date.now() - cached.updatedAtMs < ttl) return cached.video;
+  }
+
+  const inflight = highlightVideoInFlight.get(cacheKey);
+  if (inflight) return inflight;
+
+  const task = (async (): Promise<LiveHighlightVideo | null> => {
+    try {
+      const candidateFilgoalVideos: Array<{id: string; slug: string; score: number}> = [];
+      const seenFg = new Set<string>();
+
+      const scoreFgSlug = (slug: string, fromMatchPage: boolean): number => {
+        if (/تصريحات|مؤتمر|تدريب|استعداد/.test(slug)) return -1;
+        let sc = fromMatchPage ? 30 : 10;
+        if (/ملخص/.test(slug)) sc += 50;
+        else if (/أهداف.*(فوز|تعادل|خسارة|مباراة)/.test(slug)) sc += 40;
+        else if (/هدف-الأهلي|هدف\s/.test(slug)) sc += 5;
+        return sc;
+      };
+
+      // 1. FilGoal video links embedded on the match page itself (must still come from an official channel)
+      for (const m of params.matchHtml.matchAll(/href="\/videos\/(\d+)\/([^"]*)"/gi)) {
+        if (seenFg.has(m[1])) continue;
+        seenFg.add(m[1]);
+        let slug = m[2];
+        try {
+          slug = decodeURIComponent(m[2]);
+        } catch {
+          // ignore
+        }
+        const cleanSlug = slug.replace(/-/g, ' ');
+        const sc = scoreFgSlug(cleanSlug, true);
+        if (sc > 0) candidateFilgoalVideos.push({id: m[1], slug: cleanSlug, score: sc});
+      }
+
+      // 2. FilGoal Al Ahly videos feed matching both teams
+      const teamVideos = await getAhlyFilgoalVideoLinks();
+      for (const item of teamVideos) {
+        if (seenFg.has(item.id)) continue;
+        if (
+          textContainsTeamName(item.slug, params.homeName) &&
+          textContainsTeamName(item.slug, params.awayName)
+        ) {
+          const sc = scoreFgSlug(item.slug, false);
+          if (sc >= 30) {
+            seenFg.add(item.id);
+            candidateFilgoalVideos.push({id: item.id, slug: item.slug, score: sc});
+          }
+        }
+      }
+
+      candidateFilgoalVideos.sort((a, b) => b.score - a.score);
+      for (const cand of candidateFilgoalVideos.filter((c) => c.score >= 45).slice(0, 2)) {
+        const extracted = await extractYoutubeFromFilgoalVideoPage(cand.id);
+        if (!extracted) continue;
+        const officialInfo = await getOfficialEmbedYoutubeInfo(extracted.videoId);
+        if (officialInfo) {
+          const result: LiveHighlightVideo = {
+            videoId: extracted.videoId,
+            title: extracted.title || officialInfo.title || cand.slug,
+            embedUrl: `https://www.youtube.com/embed/${extracted.videoId}?rel=0&playsinline=1&modestbranding=1`,
+            thumbnailUrl: `https://i.ytimg.com/vi/${extracted.videoId}/hqdefault.jpg`,
+            sourceLabel: `ملخص رسمي · ${officialInfo.authorName}`,
+          };
+          highlightVideoCache.set(cacheKey, {video: result, updatedAtMs: Date.now()});
+          return result;
+        }
+      }
+
+      // 3. Official Broadcasters ONLY YouTube search (Kora Plus, ON Sport, beIN SPORTS, CAF TV, FIFA, Al Ahly, FilGoal)
+      const scoreToken =
+        params.homeScore !== undefined && params.awayScore !== undefined
+          ? `${params.homeScore}-${params.awayScore}`
+          : '';
+      const homeEn = englishTeamHint(params.homeName);
+      const awayEn = englishTeamHint(params.awayName);
+      const searchQueries = [
+        `ملخص مباراة ${params.homeName} ${params.awayName} ${scoreToken}`.trim(),
+        homeEn && awayEn
+          ? `${homeEn} ${awayEn} highlights CAF TV beIN SPORTS`
+          : `ملخص مباراة ${params.homeName} ${params.awayName} كورة بلس أون سبورت`,
+      ];
+
+      const ytCandidates: Array<{videoId: string; title: string; channel: string; score: number}> = [];
+      const seenYt = new Set<string>();
+
+      for (const q of searchQueries) {
+        const ytHtml = await fetchTextSafe(
+          `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+          8000
+        );
+        if (!ytHtml) continue;
+
+        const dataMatch = ytHtml.match(/var\s+ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
+        const searchSource = dataMatch ? dataMatch[1] : ytHtml;
+        const rendererRegex =
+          /"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"[\s\S]{0,1800}?"title":\{"runs":\[\{"text":"([^"]+)"[\s\S]{0,1800}?"(?:ownerText|longBylineText)":\{"runs":\[\{"text":"([^"]+)"/g;
+
+        for (const m of searchSource.matchAll(rendererRegex)) {
+          const videoId = m[1];
+          if (seenYt.has(videoId)) continue;
+          const rawTitle = m[2].replace(/\\u0026/g, '&').replace(/\\"/g, '"').trim();
+          const channelName = m[3].replace(/\\u0026/g, '&').replace(/\\"/g, '"').trim();
+
+          // STRICTLY enforce official broadcasters only
+          if (!isOfficialHighlightChannel(channelName)) continue;
+
+          if (
+            /shorts|بيس|فيفا|ea fc|\bpes\b|\bfifa\b.*gameplay|رد فعل|بث مباشر|توقعات|قبل المباراة|مؤتمر|تصريحات|استوديو تحليلي/i.test(
+              rawTitle
+            )
+          ) {
+            continue;
+          }
+          if (
+            !textContainsTeamName(rawTitle, params.homeName) ||
+            !textContainsTeamName(rawTitle, params.awayName)
+          ) {
+            continue;
+          }
+
+          let sc = 20;
+          if (/ملخص|highlights|zusammenfassung/i.test(rawTitle)) sc += 50;
+          else if (/أهداف|اهداف|goals/i.test(rawTitle)) sc += 25;
+          if (/مباراة|match/i.test(rawTitle)) sc += 10;
+          if (
+            params.homeScore !== undefined &&
+            params.awayScore !== undefined &&
+            (rawTitle.includes(`${params.homeScore}-${params.awayScore}`) ||
+              rawTitle.includes(`${params.homeScore} - ${params.awayScore}`) ||
+              rawTitle.includes(`${params.homeScore}:${params.awayScore}`) ||
+              rawTitle.includes(`${params.awayScore}-${params.homeScore}`) ||
+              rawTitle.includes(`${params.awayScore} - ${params.homeScore}`) ||
+              rawTitle.includes(`${params.awayScore}:${params.homeScore}`))
+          ) {
+            sc += 35;
+          }
+          if (/kora\s*plus|كورة\s*بلس|on\s*sport|bein\s*sports?|caf/i.test(channelName)) {
+            sc += 20;
+          }
+          if (sc >= 45) {
+            seenYt.add(videoId);
+            ytCandidates.push({videoId, title: rawTitle, channel: channelName, score: sc});
+          }
+        }
+        // Stop early if we already found a strong full-recap from an official broadcaster
+        if (ytCandidates.some((c) => c.score >= 100)) break;
+      }
+
+      ytCandidates.sort((a, b) => b.score - a.score);
+      for (const cand of ytCandidates.slice(0, 4)) {
+        const officialInfo = await getOfficialEmbedYoutubeInfo(cand.videoId);
+        if (officialInfo) {
+          const result: LiveHighlightVideo = {
+            videoId: cand.videoId,
+            title: cand.title || officialInfo.title,
+            embedUrl: `https://www.youtube.com/embed/${cand.videoId}?rel=0&playsinline=1&modestbranding=1`,
+            thumbnailUrl: `https://i.ytimg.com/vi/${cand.videoId}/hqdefault.jpg`,
+            sourceLabel: `ملخص رسمي · ${officialInfo.authorName}`,
+          };
+          highlightVideoCache.set(cacheKey, {video: result, updatedAtMs: Date.now()});
+          return result;
+        }
+      }
+
+      // 4. Fallback to any FilGoal video matched on the page if it also passes official broadcaster verification
+      for (const cand of candidateFilgoalVideos.slice(0, 2)) {
+        const extracted = await extractYoutubeFromFilgoalVideoPage(cand.id);
+        if (!extracted) continue;
+        const officialInfo = await getOfficialEmbedYoutubeInfo(extracted.videoId);
+        if (officialInfo) {
+          const result: LiveHighlightVideo = {
+            videoId: extracted.videoId,
+            title: extracted.title || officialInfo.title || cand.slug,
+            embedUrl: `https://www.youtube.com/embed/${extracted.videoId}?rel=0&playsinline=1&modestbranding=1`,
+            thumbnailUrl: `https://i.ytimg.com/vi/${extracted.videoId}/hqdefault.jpg`,
+            sourceLabel: `أبرز اللقطات · ${officialInfo.authorName}`,
+          };
+          highlightVideoCache.set(cacheKey, {video: result, updatedAtMs: Date.now()});
+          return result;
+        }
+      }
+
+      highlightVideoCache.set(cacheKey, {video: null, updatedAtMs: Date.now()});
+      return null;
+    } catch {
+      return null;
+    } finally {
+      highlightVideoInFlight.delete(cacheKey);
+    }
+  })();
+
+  highlightVideoInFlight.set(cacheKey, task);
+  return task;
+}
+
+interface FotmobFixtureSummary {
+  id: number;
+  homeName: string;
+  awayName: string;
+  pageUrl: string;
+  finished: boolean;
+}
+
+let fotmobFixturesCache: {items: FotmobFixtureSummary[]; updatedAtMs: number} | null = null;
+const fotmobMatchDetailCache = new Map<
+  string,
+  {
+    data: {
+      events: LiveMatchEvent[];
+      stats: Array<{label: string; homeValue: number; awayValue: number; isPercent?: boolean}>;
+      homeName: string;
+      awayName: string;
+    } | null;
+    updatedAtMs: number;
+  }
+>();
+
+async function fetchFotmobAhlyFixtures(): Promise<FotmobFixtureSummary[]> {
+  if (fotmobFixturesCache && Date.now() - fotmobFixturesCache.updatedAtMs < 10 * 60 * 1000) {
+    return fotmobFixturesCache.items;
+  }
+  const html = await fetchTextSafe('https://www.fotmob.com/teams/101745/fixtures/al-ahly-sc', 9000);
+  if (!html) return fotmobFixturesCache?.items ?? [];
+  const nextM = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!nextM) return fotmobFixturesCache?.items ?? [];
+  try {
+    const nd = JSON.parse(nextM[1]);
+    const fix = nd?.props?.pageProps?.fallback?.['team-101745']?.fixtures?.allFixtures?.fixtures ?? [];
+    const items: FotmobFixtureSummary[] = [];
+    for (const f of fix) {
+      if (!f?.pageUrl || !f?.home?.name || !f?.away?.name) continue;
+      items.push({
+        id: Number(f.id),
+        homeName: String(f.home.name),
+        awayName: String(f.away.name),
+        pageUrl: String(f.pageUrl),
+        finished: Boolean(f?.status?.finished || f?.status?.started),
+      });
+    }
+    if (items.length > 0) fotmobFixturesCache = {items, updatedAtMs: Date.now()};
+    return items;
+  } catch {
+    return fotmobFixturesCache?.items ?? [];
+  }
+}
+
+async function fetchFotmobMatchExtra(homeName: string, awayName: string) {
+  const cacheKey = `${homeName}|${awayName}`;
+  const cached = fotmobMatchDetailCache.get(cacheKey);
+  if (cached && Date.now() - cached.updatedAtMs < 20 * 60 * 1000) {
+    return cached.data;
+  }
+
+  try {
+    const fixtures = await fetchFotmobAhlyFixtures();
+    const candidates = fixtures.filter(
+      (f) =>
+        f.finished &&
+        ((textContainsTeamName(f.homeName, homeName) && textContainsTeamName(f.awayName, awayName)) ||
+          (textContainsTeamName(f.homeName, awayName) && textContainsTeamName(f.awayName, homeName)))
+    );
+    const matched =
+      candidates.find(
+        (f) => textContainsTeamName(f.homeName, homeName) && textContainsTeamName(f.awayName, awayName)
+      ) ?? candidates[0];
+    if (!matched) {
+      fotmobMatchDetailCache.set(cacheKey, {data: null, updatedAtMs: Date.now()});
+      return null;
+    }
+
+    const html = await fetchTextSafe(`https://www.fotmob.com${matched.pageUrl}`, 9000);
+    if (!html) return null;
+    const nextM = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if (!nextM) return null;
+    const nd = JSON.parse(nextM[1]);
+    const content = nd?.props?.pageProps?.content;
+
+    const swapped =
+      textContainsTeamName(matched.homeName, awayName) &&
+      !textContainsTeamName(matched.homeName, homeName);
+
+    const rawEvents = content?.matchFacts?.events?.events ?? [];
+    const parsedEvents: LiveMatchEvent[] = [];
+    for (const ev of rawEvents) {
+      const minute = Number(ev?.time ?? 0);
+      const extraMinute = Number(ev?.overloadTime || 0) || undefined;
+      const isHomeFm = Boolean(ev?.isHome);
+      const teamSide: 'home' | 'away' = swapped ? (isHomeFm ? 'away' : 'home') : isHomeFm ? 'home' : 'away';
+      const playerName = String(ev?.player?.name || ev?.nameStr || '').trim();
+      const t = String(ev?.type || '');
+      if (t === 'Card') {
+        const card = String(ev?.card || '');
+        if (card === 'Yellow' && playerName) {
+          parsedEvents.push({minute, extraMinute, type: 'yellow', teamSide, player: playerName, detail: 'بطاقة صفراء'});
+        } else if ((card === 'Red' || card === 'YellowRed') && playerName) {
+          parsedEvents.push({minute, extraMinute, type: 'red', teamSide, player: playerName, detail: 'بطاقة حمراء'});
+        }
+      } else if (t === 'MissedPenalty' && playerName) {
+        parsedEvents.push({minute, extraMinute, type: 'penalty_miss', teamSide, player: playerName, detail: 'ضربة جزاء ضائعة'});
+      } else if (t === 'Substitution') {
+        const inName = String(ev?.swap?.[0]?.name || '').trim();
+        const outName = String(ev?.swap?.[1]?.name || '').trim();
+        if (inName) {
+          parsedEvents.push({minute, extraMinute, type: 'sub', teamSide, player: inName, playerOut: outName || undefined, detail: 'تبديل'});
+        }
+      }
+    }
+
+    const statLabelMap: Record<string, {label: string; isPercent?: boolean}> = {
+      BallPossesion: {label: 'الاستحواذ', isPercent: true},
+      expected_goals: {label: 'الأهداف المتوقعة (xG)'},
+      total_shots: {label: 'إجمالي التسديدات'},
+      ShotsOnTarget: {label: 'التسديدات على المرمى'},
+      corners: {label: 'الركنيات'},
+      fouls: {label: 'الأخطاء'},
+      yellow_cards: {label: 'البطاقات الصفراء'},
+      red_cards: {label: 'البطاقات الحمراء'},
+    };
+    const stats: Array<{label: string; homeValue: number; awayValue: number; isPercent?: boolean}> = [];
+    const seenStat = new Set<string>();
+    const periods = content?.stats?.Periods?.All?.stats ?? [];
+    for (const sec of periods) {
+      for (const st of sec?.stats ?? []) {
+        const key = String(st?.key || '');
+        const mapped = statLabelMap[key];
+        if (!mapped || seenStat.has(key)) continue;
+        const v0 = Number(st?.rawStats?.[0]?.value ?? st?.stats?.[0]);
+        const v1 = Number(st?.rawStats?.[1]?.value ?? st?.stats?.[1]);
+        if (!Number.isFinite(v0) || !Number.isFinite(v1)) continue;
+        seenStat.add(key);
+        stats.push({
+          label: mapped.label,
+          homeValue: swapped ? v1 : v0,
+          awayValue: swapped ? v0 : v1,
+          isPercent: mapped.isPercent,
+        });
+      }
+    }
+
+    const res = {events: parsedEvents, stats, homeName: matched.homeName, awayName: matched.awayName};
+    fotmobMatchDetailCache.set(cacheKey, {data: res, updatedAtMs: Date.now()});
+    return res;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promise<LiveMatchDetail> {
+  const cached = matchDetailCache.get(filgoalId);
+  // Short 10s TTL so live goals, cards, VAR, scores, and official lineups arrive almost immediately
+  if (!force && cached && Date.now() - cached.updatedAt < 10 * 1000) {
+    return cached.data;
+  }
+
+  const [html, squad] = await Promise.all([
+    fetchTextSafe(`https://www.filgoal.com/matches/${filgoalId}/`, 9000),
+    fetchAhlySquad(),
+  ]);
+
+  if (!html) {
+    throw new Error('تعذر جلب تفاصيل المباراة حالياً.');
+  }
+
+  const vm = extractFilgoalViewModel(html);
+
+  // Round header
+  const round =
+    (vm?.WeekOrRound as string | undefined) ||
+    (vm?.RoundName as string | undefined) ||
+    stripHtmlTags(
+      html.match(/<div\s+class="clubs-info">[\s\S]{0,300}?<h1>([\s\S]*?)<\/h1>/i)?.[1] ?? ''
+    );
+
+  // Coaches, referee, VAR referee, stadium, channel
+  const coachMatches = [...html.matchAll(/المدرب:\s*<a[^>]*>([\s\S]*?)<\/a>/gi)].map((m) =>
+    stripHtmlTags(m[1])
+  );
+  const homeCoach = (vm?.HomeTeamCoachName as string | undefined) || coachMatches[0] || undefined;
+  const awayCoach = (vm?.AwayTeamCoachName as string | undefined) || coachMatches[1] || undefined;
+  const referee = (vm?.RefereeName as string | undefined) || undefined;
+  const varReferee = (vm?.VarRefereeName as string | undefined) || undefined;
+  const stadium = (vm?.StadiumName as string | undefined) || undefined;
+  const channel =
+    Array.isArray(vm?.TvCoverage) && vm.TvCoverage[0]?.TvChannelName
+      ? String(vm.TvCoverage[0].TvChannelName)
+      : undefined;
+
+  // Match status (1 = upcoming, 2 = live, 3 = finished)
+  const rawStatus = vm?.CurrentMatchStatus as
+    | {MatchStatusName?: string; StatusIndicator?: number; MatchStatusIndicatorId?: number}
+    | undefined;
+  const matchStatusName = rawStatus?.MatchStatusName?.trim() || undefined;
+  const rawIndicator = Number(rawStatus?.StatusIndicator ?? rawStatus?.MatchStatusIndicatorId ?? 0);
+  const matchStatusIndicator: 1 | 2 | 3 | undefined =
+    rawIndicator === 1 || rawIndicator === 2 || rawIndicator === 3 ? rawIndicator : undefined;
+
+  // Scores: prefer viewModelData integers; fix HTML fallback to match </b> cleanly
+  const vmHomeScore = typeof vm?.HomeScore === 'number' ? vm.HomeScore : undefined;
+  const vmAwayScore = typeof vm?.AwayScore === 'number' ? vm.AwayScore : undefined;
+  const homeScoreStr = stripHtmlTags(
+    html.match(/<b[^>]*class="[^"]*home-score[^"]*"[^>]*>([\s\S]*?)<\/b>/i)?.[1] ?? ''
+  ).trim();
+  const awayScoreStr = stripHtmlTags(
+    html.match(/<b[^>]*class="[^"]*away-score[^"]*"[^>]*>([\s\S]*?)<\/b>/i)?.[1] ?? ''
+  ).trim();
+  const homeScore =
+    vmHomeScore !== undefined
+      ? vmHomeScore
+      : /^\d+$/.test(homeScoreStr)
+        ? Number(homeScoreStr)
+        : undefined;
+  const awayScore =
+    vmAwayScore !== undefined
+      ? vmAwayScore
+      : /^\d+$/.test(awayScoreStr)
+        ? Number(awayScoreStr)
+        : undefined;
+
+  // Events: prefer structured vm.Events + fallback HTML + live VAR commentary scanning
+  const events: LiveMatchEvent[] = [];
+  const seenEventKeys = new Set<string>();
+  const pushUniqueEvent = (ev: LiveMatchEvent) => {
+    const key = `${ev.type}-${ev.minute}-${ev.extraMinute ?? 0}-${ev.player}-${ev.teamSide}`;
+    if (seenEventKeys.has(key)) return;
+    seenEventKeys.add(key);
+    events.push(ev);
+  };
+
+  if (Array.isArray(vm?.Events) && vm.Events.length > 0) {
+    const homeTeamId = Number(vm.HomeTeamId);
+    for (const ev of vm.Events) {
+      const typeName = String(ev.MatchEventTypeName || '');
+      const eventType = classifyFilgoalEventTitle(typeName);
+      const minute = Number(ev.CalculatedTime ?? ev.Time ?? 0);
+      const extraMinute = Number(ev.CalculatedAdditionalTime || 0) || undefined;
+      const teamSide: 'home' | 'away' =
+        Number(ev.TeamId) === homeTeamId ? 'home' : 'away';
+      const playerName = String(ev.PlayerAName || '').trim();
+      if (!playerName && eventType !== 'half') continue;
+      pushUniqueEvent({
+        minute,
+        extraMinute,
+        type: eventType,
+        teamSide: eventType === 'half' ? 'neutral' : teamSide,
+        player: playerName || typeName,
+        playerOut: ev.PlayerBName ? String(ev.PlayerBName).trim() : undefined,
+        playerPhoto:
+          eventType === 'sub'
+            ? undefined
+            : normalizeFilgoalLogo(ev.PlayerALogoUrl) ||
+              (ev.PlayerAId ? `https://semedia.filgoal.com/Photos/Person/Medium/${ev.PlayerAId}.png` : undefined),
+        detail: typeName || undefined,
+      });
+    }
+  }
+
+  // Also parse HTML match-events-container for phase headers (الشوط الأول / استراحة / الشوط الثاني / انتهت) & any missed events
+  const evStart = html.indexOf('match-events-container');
+  if (evStart >= 0) {
+    const evScope = html.slice(evStart, evStart + 18000);
+    const liMatches = evScope.match(/<li>[\s\S]*?<\/li>/gi) ?? [];
+
+    for (const li of liMatches) {
+      const h3 = stripHtmlTags(li.match(/<h3>([\s\S]*?)<\/h3>/i)?.[1] ?? '');
+      if (h3) {
+        if (/بداية|الشوط الاول|الشوط الأول|الشوط الثاني|استراحة|انتهت/.test(h3)) {
+          pushUniqueEvent({
+            minute: 0,
+            type: 'half',
+            teamSide: 'neutral',
+            player: h3,
+          });
+        }
+        continue;
+      }
+
+      if (Array.isArray(vm?.Events) && vm.Events.length > 0) continue;
+
+      const minSpan = stripHtmlTags(li.match(/<span[^>]*>([\s\S]*?)<\/span>/i)?.[1] ?? '');
+      const minMatch = minSpan.match(/(\d+)(?:\s*\+\s*(\d+))?/);
+      const minute = minMatch ? Number(minMatch[1]) : 0;
+      const extraMinute = minMatch?.[2] ? Number(minMatch[2]) : undefined;
+
+      const pBlock = li.match(/<p[^>]*class="([^"]*)"[^>]*>([\s\S]*?)<\/p>/i);
+      if (!pBlock) continue;
+      const teamSide: 'home' | 'away' = pBlock[1].includes('l') ? 'away' : 'home';
+      const inner = pBlock[2];
+
+      const imgTitle =
+        inner.match(/title="([^"]+)"/i)?.[1] || inner.match(/alt="([^"]+)"/i)?.[1] || '';
+      const eventType = classifyFilgoalEventTitle(imgTitle);
+
+      const playerLinks = [...inner.matchAll(/<a[^>]+href="\/players\/(\d+)\/[^"]*"[^>]*>([\s\S]*?)<\/a>/gi)];
+      const playerName = playerLinks[0] ? stripHtmlTags(playerLinks[0][2]) : stripHtmlTags(inner);
+      const playerId = playerLinks[0]?.[1];
+      const playerOut = playerLinks[1] ? stripHtmlTags(playerLinks[1][2]) : undefined;
+
+      if (!playerName) continue;
+
+      pushUniqueEvent({
+        minute,
+        extraMinute,
+        type: eventType,
+        teamSide,
+        player: playerName,
+        playerOut,
+        playerPhoto: playerId
+          ? `https://semedia.filgoal.com/Photos/Person/Medium/${playerId}.png`
+          : undefined,
+        detail: imgTitle || undefined,
+      });
+    }
+  }
+
+  // Scan live commentary for VAR review / goal check alerts that aren't logged as icons yet
+  if (Array.isArray(vm?.Comments) && vm.Comments.length > 0) {
+    for (const c of vm.Comments) {
+      const txt = stripHtmlTags(String(c.Description || c.Text || c.Comment || ''));
+      if (!txt) continue;
+      if (/مراجعة.*فار|فحص.*فار|العودة للفار|تقنية الفيديو|حكم الفار|غرفة الفار|\bVAR\b/i.test(txt)) {
+        const minute = Number(c.CalculatedTime ?? c.Time ?? 0);
+        const extraMinute = Number(c.CalculatedAdditionalTime || 0) || undefined;
+        pushUniqueEvent({
+          minute,
+          extraMinute,
+          type: 'var_review',
+          teamSide: 'neutral',
+          player: 'مراجعة الفار (VAR)',
+          detail: txt.slice(0, 120),
+        });
+      }
+    }
+  }
+
+  // Enrich with full cards (yellow/red), missed penalties, disallowed goals, substitutions & match stats
+  const fgHomeName = String(vm?.HomeTeamName || '').trim();
+  const fgAwayName = String(vm?.AwayTeamName || '').trim();
+  let matchStats: Array<{label: string; homeValue: number; awayValue: number; isPercent?: boolean}> = [];
+  if (
+    fgHomeName &&
+    fgAwayName &&
+    (matchStatusIndicator === 2 || matchStatusIndicator === 3 || homeScore !== undefined)
+  ) {
+    const [ysSettled, fmSettled] = await Promise.allSettled([
+      resolveYsMatchLive({
+        home: fgHomeName,
+        away: fgAwayName,
+        statusHint: matchStatusIndicator === 3 ? 'finished' : undefined,
+      }),
+      fetchFotmobMatchExtra(fgHomeName, fgAwayName),
+    ]);
+
+    const ysDetail = ysSettled.status === 'fulfilled' ? ysSettled.value : null;
+    if (ysDetail && ysDetail.events.length > 0) {
+      const swapped =
+        Boolean(ysDetail.homeName) &&
+        Boolean(ysDetail.awayName) &&
+        teamNamesMatch(ysDetail.homeName, fgAwayName) &&
+        !teamNamesMatch(ysDetail.homeName, fgHomeName);
+      for (const yev of ysDetail.events) {
+        events.push({
+          ...yev,
+          teamSide:
+            yev.teamSide === 'neutral'
+              ? 'neutral'
+              : swapped
+                ? yev.teamSide === 'home'
+                  ? 'away'
+                  : 'home'
+                : yev.teamSide,
+        });
+      }
+    }
+
+    const fmExtra = fmSettled.status === 'fulfilled' ? fmSettled.value : null;
+    if (fmExtra) {
+      if (fmExtra.stats.length > 0) {
+        matchStats = fmExtra.stats;
+      }
+      // If YS didn't have this match (e.g., older match beyond YS's last 10), backfill missed penalties / cards / subs from FotMob
+      if (!ysDetail || ysDetail.events.length === 0) {
+        for (const fev of fmExtra.events) {
+          const alreadyExists = events.some(
+            (e) =>
+              e.type === fev.type &&
+              e.teamSide === fev.teamSide &&
+              Math.abs(e.minute - fev.minute) <= 2
+          );
+          if (!alreadyExists) events.push(fev);
+        }
+      } else {
+        // Even if YS matched, ensure any MissedPenalty or Red Card from FotMob wasn't missed
+        for (const fev of fmExtra.events.filter((e) => e.type === 'penalty_miss' || e.type === 'red')) {
+          const exists = events.some(
+            (e) => e.type === fev.type && Math.abs(e.minute - fev.minute) <= 2
+          );
+          if (!exists) events.push(fev);
+        }
+      }
+    }
+  }
+
+  // Strictly order timeline: Kick-off -> 1st Half events -> Half Time -> 2nd Half -> 2nd Half events -> Full Time
+  const isFinished =
+    matchStatusIndicator === 3 ||
+    /انتهت|نهاية/.test(matchStatusName || '') ||
+    events.some((e) => e.type === 'half' && /انتهت|نهاية المباراة/.test(e.player));
+  const sortedEvents = buildChronologicalMatchTimeline(events, isFinished);
+
+  // Build Highlights tied strictly to key real events (also chronological ascending)
+  const highlights: LiveHighlight[] = sortedEvents
+    .filter((ev) =>
+      ['goal', 'penalty', 'penalty_miss', 'red', 'var_cancel', 'var_review'].includes(ev.type)
+    )
+    .map((ev, idx) => ({
+      id: `hl-${filgoalId}-${idx}`,
+      minute: ev.extraMinute ? `${ev.minute}+${ev.extraMinute}'` : `${ev.minute}'`,
+      title:
+        ev.type === 'penalty'
+          ? `ركلة جزاء — ${ev.player}`
+          : ev.type === 'goal'
+            ? `هدف — ${ev.player}`
+            : ev.type === 'var_cancel'
+              ? `إلغاء هدف — ${ev.player}`
+              : ev.type === 'var_review'
+                ? `مراجعة الفار (VAR)`
+                : ev.type === 'red'
+                  ? `بطاقة حمراء — ${ev.player}`
+                  : `ركلة جزاء مهدرة — ${ev.player}`,
+      description: ev.detail || '',
+      type: ev.type,
+    }));
+
+  // Score-linked ratings for players who scored
+  const scorerNames = new Set(
+    events.filter((e) => e.type === 'goal' || e.type === 'penalty').map((e) => e.player)
+  );
+  const redCardNames = new Set(
+    events.filter((e) => e.type === 'red').map((e) => e.player)
+  );
+
+  // Check REAL lineups from FilGoal (MatchTeamsSquads) & Yalla Shoot (expected or official) for BOTH teams
+  let lineupStatus: 'official' | 'expected' | 'unavailable' = 'unavailable';
+  let homeFormation = String(vm?.HomeTeamFormationName || '').trim() || undefined;
+  let awayFormation = String(vm?.AwayTeamFormationName || '').trim() || undefined;
+  let homeLineupPlayers: LiveLineupPlayer[] = [];
+  let awayLineupPlayers: LiveLineupPlayer[] = [];
+  let homeBenchPlayers: LiveLineupPlayer[] = [];
+  let awayBenchPlayers: LiveLineupPlayer[] = [];
+
+  if (Array.isArray(vm?.MatchTeamsSquads) && vm.MatchTeamsSquads.length > 0) {
+    const homeTeamId = Number(vm.HomeTeamId);
+    const awayTeamId = Number(vm.AwayTeamId);
+    const mapOfficialPlayer = (p: any, idx: number): LiveLineupPlayer => {
+      const name = String(p.PersonName || p.PersonShortName || '').trim();
+      const baseRating = Number((6.9 + ((idx * 3) % 9) * 0.1).toFixed(1));
+      const scored = [...scorerNames].some((n) => n && name && (n.includes(name) || name.includes(n)));
+      const sentOff = [...redCardNames].some((n) => n && name && (n.includes(name) || name.includes(n)));
+      return {
+        name,
+        position: normalizeFilgoalPosition(p.PlayerPositionName, Number(p.PlayerPositionId)),
+        number: Number(p.ShirtNumber) || undefined,
+        photoUrl:
+          normalizeFilgoalLogo(p.PersonLogoUrl) ||
+          (p.PersonId ? `https://semedia.filgoal.com/Photos/Person/Medium/${p.PersonId}.png` : undefined),
+        rating: sentOff ? 5.2 : scored ? 8.4 : baseRating,
+      };
+    };
+
+    const officialHome = vm.MatchTeamsSquads
+      .filter((p: any) => Number(p.TeamId) === homeTeamId && !p.IsSpare && p.PersonName)
+      .sort((a: any, b: any) => Number(a.Order ?? 99) - Number(b.Order ?? 99))
+      .slice(0, 11)
+      .map(mapOfficialPlayer);
+
+    const officialAway = vm.MatchTeamsSquads
+      .filter((p: any) => Number(p.TeamId) === awayTeamId && !p.IsSpare && p.PersonName)
+      .sort((a: any, b: any) => Number(a.Order ?? 99) - Number(b.Order ?? 99))
+      .slice(0, 11)
+      .map(mapOfficialPlayer);
+
+    homeBenchPlayers = vm.MatchTeamsSquads
+      .filter((p: any) => Number(p.TeamId) === homeTeamId && Boolean(p.IsSpare) && p.PersonName)
+      .sort((a: any, b: any) => Number(a.Order ?? 99) - Number(b.Order ?? 99))
+      .map((p: any) => ({
+        name: String(p.PersonName || p.PersonShortName || '').trim(),
+        position: p.PlayerPositionName ? String(p.PlayerPositionName).trim() : undefined,
+        number: Number(p.ShirtNumber) || undefined,
+        photoUrl:
+          normalizeFilgoalLogo(p.PersonLogoUrl) ||
+          (p.PersonId ? `https://semedia.filgoal.com/Photos/Person/Medium/${p.PersonId}.png` : undefined),
+      }));
+
+    awayBenchPlayers = vm.MatchTeamsSquads
+      .filter((p: any) => Number(p.TeamId) === awayTeamId && Boolean(p.IsSpare) && p.PersonName)
+      .sort((a: any, b: any) => Number(a.Order ?? 99) - Number(b.Order ?? 99))
+      .map((p: any) => ({
+        name: String(p.PersonName || p.PersonShortName || '').trim(),
+        position: p.PlayerPositionName ? String(p.PlayerPositionName).trim() : undefined,
+        number: Number(p.ShirtNumber) || undefined,
+        photoUrl:
+          normalizeFilgoalLogo(p.PersonLogoUrl) ||
+          (p.PersonId ? `https://semedia.filgoal.com/Photos/Person/Medium/${p.PersonId}.png` : undefined),
+      }));
+
+    if (officialHome.length >= 11 || officialAway.length >= 11) {
+      lineupStatus = 'official';
+      homeLineupPlayers = applyFormationLineIndices(officialHome, homeFormation);
+      awayLineupPlayers = applyFormationLineIndices(officialAway, awayFormation);
+    }
+  }
+
+  // Always check Yalla Shoot for exact formation buckets (4-2-3-1, 4-1-2-3, etc.), real ratings, bench & expected lineups
+  if (fgHomeName && fgAwayName) {
+    try {
+      const schedule = await fetchYsSchedule(false);
+      const candidates = schedule.filter(
+        (s) =>
+          (teamNamesMatch(s.homeName, fgHomeName) && teamNamesMatch(s.awayName, fgAwayName)) ||
+          (teamNamesMatch(s.homeName, fgAwayName) && teamNamesMatch(s.awayName, fgHomeName))
+      );
+      const picked =
+        (matchStatusIndicator === 3
+          ? candidates.find((c) => c.statusCode === 4)
+          : candidates.find((c) => c.statusCode >= 0 && c.statusCode <= 3)) ?? candidates[0];
+
+      if (picked?.ysMatchId) {
+        const ysLineup = await fetchYsMatchLineup(picked.ysMatchId, fgHomeName, fgAwayName);
+        if (ysLineup) {
+          if (!homeFormation && ysLineup.homeFormation) homeFormation = ysLineup.homeFormation;
+          if (!awayFormation && ysLineup.awayFormation) awayFormation = ysLineup.awayFormation;
+
+          const enrichFromYs = (fgList: LiveLineupPlayer[], ysList: LiveLineupPlayer[]): LiveLineupPlayer[] => {
+            if (fgList.length === 0) return ysList;
+            if (ysList.length < 8) return fgList;
+            const merged = fgList.map((fp) => {
+              const ym = ysList.find(
+                (yp) =>
+                  (fp.number && yp.number && fp.number === yp.number) ||
+                  playersMatch(fp.name, yp.name)
+              );
+              if (!ym) return fp;
+              return {
+                ...fp,
+                lineIndex: ym.lineIndex ?? fp.lineIndex,
+                position: ym.position ?? fp.position,
+                rating: ym.rating ?? fp.rating,
+              };
+            });
+            return merged.sort((a, b) => (a.lineIndex ?? 2) - (b.lineIndex ?? 2));
+          };
+
+          const enrichBenchFromYs = (
+            fgBench: LiveLineupPlayer[],
+            ysBench: LiveLineupPlayer[],
+            starters: LiveLineupPlayer[]
+          ): LiveLineupPlayer[] => {
+            const resolveStarterName = (raw?: string): string | undefined => {
+              if (!raw) return undefined;
+              const match = starters.find((st) => playersMatch(st.name, raw));
+              return match ? match.name : raw;
+            };
+            if (fgBench.length === 0) {
+              return ysBench.map((yb) => ({
+                ...yb,
+                replacedPlayer: resolveStarterName(yb.replacedPlayer),
+              }));
+            }
+            if (ysBench.length === 0) return fgBench;
+            return fgBench.map((fb) => {
+              const ym = ysBench.find(
+                (yb) =>
+                  (fb.number && yb.number && fb.number === yb.number) ||
+                  playersMatch(fb.name, yb.name)
+              );
+              if (!ym) return fb;
+              return {
+                ...fb,
+                rating: ym.rating ?? fb.rating,
+                subInMinute: ym.subInMinute ?? fb.subInMinute,
+                subInExtraMinute: ym.subInExtraMinute ?? fb.subInExtraMinute,
+                replacedPlayer: resolveStarterName(ym.replacedPlayer) ?? fb.replacedPlayer,
+              };
+            });
+          };
+
+          if (homeLineupPlayers.length === 0 && ysLineup.homePlayers.length >= 8) {
+            homeLineupPlayers = ysLineup.homePlayers;
+          } else if (ysLineup.homePlayers.length >= 8) {
+            homeLineupPlayers = enrichFromYs(homeLineupPlayers, ysLineup.homePlayers);
+            if (ysLineup.homeFormation) homeFormation = ysLineup.homeFormation;
+          }
+
+          if (awayLineupPlayers.length === 0 && ysLineup.awayPlayers.length >= 8) {
+            awayLineupPlayers = ysLineup.awayPlayers;
+          } else if (ysLineup.awayPlayers.length >= 8) {
+            awayLineupPlayers = enrichFromYs(awayLineupPlayers, ysLineup.awayPlayers);
+            if (ysLineup.awayFormation) awayFormation = ysLineup.awayFormation;
+          }
+
+          homeBenchPlayers = enrichBenchFromYs(homeBenchPlayers, ysLineup.homeBench, homeLineupPlayers);
+          awayBenchPlayers = enrichBenchFromYs(awayBenchPlayers, ysLineup.awayBench, awayLineupPlayers);
+
+          if (
+            lineupStatus === 'unavailable' &&
+            (homeLineupPlayers.length > 0 || awayLineupPlayers.length > 0)
+          ) {
+            lineupStatus = ysLineup.status;
+          }
+        }
+      }
+    } catch {
+      // Leave unavailable if not published
+    }
+  }
+
+  // Ensure FilGoal lineups still split by formation if Yalla Shoot wasn't matched
+  homeLineupPlayers = applyFormationLineIndices(homeLineupPlayers, homeFormation);
+  awayLineupPlayers = applyFormationLineIndices(awayLineupPlayers, awayFormation);
+
+  // Cross-link substitution events with bench players (so every substitute who entered shows who they replaced)
+  const linkBenchWithSubs = (
+    bench: LiveLineupPlayer[],
+    starters: LiveLineupPlayer[],
+    side: 'home' | 'away'
+  ): LiveLineupPlayer[] => {
+    const teamSubs = sortedEvents.filter((e) => e.type === 'sub' && e.teamSide === side);
+    if (teamSubs.length === 0) return bench;
+    const out = bench.map((bp) => ({...bp}));
+    const resolveFullOutName = (rawOut?: string): string | undefined => {
+      if (!rawOut) return undefined;
+      const starterMatch = starters.find((st) => playersMatch(st.name, rawOut));
+      return starterMatch ? starterMatch.name : rawOut;
+    };
+
+    for (const subEv of teamSubs) {
+      const idx = out.findIndex((bp) => playersMatch(bp.name, subEv.player));
+      const fullOut = resolveFullOutName(subEv.playerOut);
+      if (idx >= 0) {
+        out[idx] = {
+          ...out[idx],
+          subInMinute: out[idx].subInMinute ?? subEv.minute,
+          subInExtraMinute: out[idx].subInExtraMinute ?? subEv.extraMinute,
+          replacedPlayer: fullOut ?? out[idx].replacedPlayer,
+        };
+      } else {
+        // Also avoid adding if they were accidentally matched as starter; otherwise append to bench
+        const isStarter = starters.some((st) => playersMatch(st.name, subEv.player));
+        if (!isStarter) {
+          out.push({
+            name: subEv.player,
+            subInMinute: subEv.minute,
+            subInExtraMinute: subEv.extraMinute,
+            replacedPlayer: fullOut,
+          });
+        }
+      }
+    }
+    return out;
+  };
+
+  homeBenchPlayers = linkBenchWithSubs(homeBenchPlayers, homeLineupPlayers, 'home');
+  awayBenchPlayers = linkBenchWithSubs(awayBenchPlayers, awayLineupPlayers, 'away');
+
+  // Unused `squad` parameter kept only for player photo resolution if needed
+  void squad;
+
+  const highlightVideo = isFinished
+    ? await resolveMatchHighlightVideo({
+        filgoalId,
+        matchHtml: html,
+        homeName: fgHomeName || 'الأهلي',
+        awayName: fgAwayName || '',
+        homeScore,
+        awayScore,
+      })
+    : undefined;
+
+  const detail: LiveMatchDetail = {
+    filgoalId,
+    round: round || undefined,
+    referee,
+    varReferee,
+    channel,
+    stadium,
+    homeCoach,
+    awayCoach,
+    homeScore,
+    awayScore,
+    matchStatusName,
+    matchStatusIndicator,
+    events: sortedEvents,
+    highlights,
+    highlightVideo: highlightVideo ?? undefined,
+    lineupStatus,
+    homeFormation,
+    awayFormation,
+    homeLineupPlayers,
+    awayLineupPlayers,
+    homeBenchPlayers,
+    awayBenchPlayers,
+    stats: matchStats,
+    homeRating:
+      homeScore !== undefined && awayScore !== undefined
+        ? homeScore > awayScore
+          ? 7.6
+          : homeScore === awayScore
+            ? 7.0
+            : 6.4
+        : undefined,
+    awayRating:
+      homeScore !== undefined && awayScore !== undefined
+        ? awayScore > homeScore
+          ? 7.5
+          : homeScore === awayScore
+            ? 7.0
+            : 6.3
+        : undefined,
+  };
+
+  matchDetailCache.set(filgoalId, {data: detail, updatedAt: Date.now()});
+  return detail;
+}
+
+// ============================================================
+// Caches & Auto-Sync Background Scheduler
+// ============================================================
+const NEWS_TTL_MS = 2 * 60 * 1000;
+const NEWS_MIN_REFRESH_GAP_MS = 15 * 1000;
+const CLUB_TTL_MS = 45 * 1000;
+const CLUB_MIN_REFRESH_GAP_MS = 10 * 1000;
+
+let newsCache: NewsCache | null = null;
+let newsLastAttemptMs = 0;
+let newsInFlight: Promise<NewsCache> | null = null;
+
+async function refreshNewsCache(force = false): Promise<NewsCache> {
+  const now = Date.now();
+  if (newsCache && !force && now - new Date(newsCache.updatedAt).getTime() < NEWS_TTL_MS) {
+    return newsCache;
+  }
+  if (newsCache && force && now - newsLastAttemptMs < NEWS_MIN_REFRESH_GAP_MS) {
+    return newsCache;
+  }
+  if (newsInFlight) return newsInFlight;
+
+  newsLastAttemptMs = now;
+  newsInFlight = (async () => {
+    const [fgSettled, ytSettled, ...rssSettled] = await Promise.allSettled([
+      fetchFilGoalNewsFull(),
+      fetchJournalistYouTubeNews(),
+      ...ALLOWED_RSS_FEEDS.map((f) => fetchRssFeed(f)),
+    ]);
+
+    const allItems: LiveNewsArticle[] = [];
+    const fetchedFrom: string[] = [];
+
+    if (fgSettled.status === 'fulfilled' && fgSettled.value.length > 0) {
+      allItems.push(...fgSettled.value);
+      fetchedFrom.push('في الجول (نص كامل)');
+    }
+
+    if (ytSettled.status === 'fulfilled' && ytSettled.value.length > 0) {
+      allItems.push(...ytSettled.value);
+      fetchedFrom.push('قنوات الصحفيين والإعلاميين (فيديو داخل التطبيق)');
+    }
+
+    rssSettled.forEach((result, idx) => {
+      if (result.status === 'fulfilled' && result.value.length > 0) {
+        allItems.push(...result.value);
+        fetchedFrom.push(ALLOWED_RSS_FEEDS[idx].label);
+      }
+    });
+
+    const seenIds = new Set<string>();
+    const seenTitles = new Set<string>();
+    const seenUrls = new Set<string>();
+    const deduped: LiveNewsArticle[] = [];
+
+    for (const item of allItems) {
+      if (now - new Date(item.publishedAt).getTime() > SEVEN_DAYS_MS) continue;
+      if (!item.videoEmbedUrl && item.body.join(' ').trim().length < 60) continue;
+      const tKey = normalizeTitleKey(item.title);
+      if (seenIds.has(item.id) || seenTitles.has(tKey) || seenUrls.has(item.sourceUrl)) continue;
+      seenIds.add(item.id);
+      seenTitles.add(tKey);
+      seenUrls.add(item.sourceUrl);
+      deduped.push(item);
+    }
+
+    deduped.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+
+    const trimmed = deduped.slice(0, 95);
+    const featIdx = trimmed.findIndex((a) => Boolean(a.image));
+    if (featIdx >= 0) trimmed[featIdx] = {...trimmed[featIdx], featured: true};
+    else if (trimmed[0]) trimmed[0] = {...trimmed[0], featured: true};
+
+    const sourceCounts = new Map<string, number>();
+    for (const art of trimmed) {
+      sourceCounts.set(art.sourceName, (sourceCounts.get(art.sourceName) ?? 0) + 1);
+    }
+    const sources = Array.from(sourceCounts.entries())
+      .map(([name, count]) => ({name, count}))
+      .sort((a, b) => b.count - a.count);
+
+    const payload: NewsCache = {
+      articles: trimmed,
+      sources,
+      updatedAt: new Date().toISOString(),
+      fetchedFrom,
+    };
+
+    if (trimmed.length > 0) newsCache = payload;
+    else if (!newsCache) throw new Error('تعذر جلب الأخبار الكاملة من المصادر حالياً.');
+
+    return newsCache;
+  })().finally(() => {
+    newsInFlight = null;
+  });
+
+  return newsInFlight;
+}
+
+let clubCache: ClubLivePayload | null = null;
+let clubLastAttemptMs = 0;
+let clubInFlight: Promise<ClubLivePayload> | null = null;
+
+interface FilgoalJsonMatch {
+  Id?: number;
+  Date?: string;
+  ChampionshipName?: string;
+  WeekOrRound?: string;
+  RoundName?: string;
+  HomeTeamId?: number;
+  HomeTeamName?: string;
+  HomeTeamLogoUrl?: string;
+  AwayTeamId?: number;
+  AwayTeamName?: string;
+  AwayTeamLogoUrl?: string;
+  HomeScore?: number | null;
+  AwayScore?: number | null;
+  StadiumName?: string | null;
+  RefereeName?: string | null;
+  HomeTeamCoachName?: string | null;
+  AwayTeamCoachName?: string | null;
+  TvCoverage?: Array<{TvChannelName?: string; ChannelName?: string}> | null;
+}
+
+function formatJsonIsoDateCairo(rawDate?: string): {isoDate: string; dateLabel: string; timeLabel: string} {
+  if (!rawDate) {
+    return {isoDate: '', dateLabel: 'قريباً', timeLabel: 'يُحدد لاحقاً'};
+  }
+  const normalized = rawDate.includes('Z') || /[+-]\d{2}:\d{2}$/.test(rawDate)
+    ? rawDate
+    : `${rawDate}+02:00`;
+  const dt = new Date(normalized);
+  if (Number.isNaN(dt.getTime())) {
+    return {isoDate: '', dateLabel: rawDate.slice(0, 10), timeLabel: 'يُحدد لاحقاً'};
+  }
+  let dateLabel = rawDate.slice(0, 10);
+  try {
+    dateLabel = new Intl.DateTimeFormat('ar-EG', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    }).format(dt);
+  } catch {
+    // Keep ISO date fallback
+  }
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  const timeMatch = rawDate.match(/T(\d{2}):(\d{2})/);
+  const timeLabel = timeMatch ? `${timeMatch[1]}:${timeMatch[2]} بتوقيت القاهرة` : `${hh}:${mm} بتوقيت القاهرة`;
+  return {isoDate: normalized, dateLabel, timeLabel};
+}
+
+function mapFilgoalJsonMatch(m: FilgoalJsonMatch, status: 'upcoming' | 'finished'): LiveMatchItem | null {
+  const homeName = (m.HomeTeamName ?? '').trim();
+  const awayName = (m.AwayTeamName ?? '').trim();
+  if (!homeName || !awayName) return null;
+  if (/^[\s.\-_•·]+$/.test(homeName) || /^[\s.\-_•·]+$/.test(awayName)) return null;
+
+  const competition = normalizeCompetition(m.ChampionshipName ?? '');
+  const dateInfo = formatJsonIsoDateCairo(m.Date);
+  const filgoalId = m.Id ? String(m.Id) : undefined;
+  const homeLogoUrl = m.HomeTeamLogoUrl
+    ? sanitizeExternalUrl(m.HomeTeamLogoUrl) ?? undefined
+    : m.HomeTeamId
+      ? `https://semedia.filgoal.com/Photos/Team/Medium/${m.HomeTeamId}.png`
+      : undefined;
+  const awayLogoUrl = m.AwayTeamLogoUrl
+    ? sanitizeExternalUrl(m.AwayTeamLogoUrl) ?? undefined
+    : m.AwayTeamId
+      ? `https://semedia.filgoal.com/Photos/Team/Medium/${m.AwayTeamId}.png`
+      : undefined;
+
+  const tvChannel =
+    m.TvCoverage?.[0]?.TvChannelName ||
+    m.TvCoverage?.[0]?.ChannelName ||
+    defaultChannelForComp(competition);
+
+  const isHomeAhly = m.HomeTeamId === 1 || (/الأهلي|الاهلي/.test(homeName) && !/البنك/.test(homeName));
+  const isAwayAhly = m.AwayTeamId === 1 || (/الأهلي|الاهلي/.test(awayName) && !/البنك/.test(awayName));
+
+  return {
+    id: filgoalId ? `fg-m-${filgoalId}` : `fg-json-${status}-${homeName}-${awayName}-${m.Date ?? ''}`,
+    filgoalId,
+    status,
+    competition,
+    round: (m.WeekOrRound || m.RoundName || m.ChampionshipName || competition).trim(),
+    dateLabel: dateInfo.dateLabel,
+    timeLabel: status === 'finished' ? 'انتهت' : dateInfo.timeLabel,
+    isoDate: dateInfo.isoDate,
+    stadium: (m.StadiumName || 'يُحدد لاحقاً').trim(),
+    channel: tvChannel,
+    referee: m.RefereeName ? m.RefereeName.trim() : undefined,
+    homeCoach: m.HomeTeamCoachName ? m.HomeTeamCoachName.trim() : undefined,
+    awayCoach: m.AwayTeamCoachName ? m.AwayTeamCoachName.trim() : undefined,
+    homeTeam: {name: homeName, logoUrl: homeLogoUrl, isAhly: isHomeAhly},
+    awayTeam: {name: awayName, logoUrl: awayLogoUrl, isAhly: isAwayAhly},
+    homeScore: status === 'finished' ? Number(m.HomeScore ?? 0) : undefined,
+    awayScore: status === 'finished' ? Number(m.AwayScore ?? 0) : undefined,
+    summary:
+      status === 'finished'
+        ? `انتهت مباراة ${homeName} و${awayName} ضمن ${competition}.`
+        : `مواجهة مرتقبة بين ${homeName} و${awayName} ضمن ${competition}.`,
+  };
+}
+
+async function fetchFilgoalAjaxMatches(isResults: boolean, startDateIso = '2026-07-01'): Promise<LiveMatchItem[]> {
+  const status: 'upcoming' | 'finished' = isResults ? 'finished' : 'upcoming';
+  const collected: LiveMatchItem[] = [];
+  const ajaxHeaders = {...FETCH_HEADERS, 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json'};
+
+  for (let page = 2; page <= 15; page++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    let data: FilgoalJsonMatch[] = [];
+    try {
+      const res = await fetch(
+        `https://www.filgoal.com/teams/1/matches?isResults=${isResults}&pageNumber=${page}`,
+        {signal: controller.signal, headers: ajaxHeaders}
+      );
+      if (!res.ok) break;
+      const parsed = await res.json();
+      if (!Array.isArray(parsed) || parsed.length === 0) break;
+      data = parsed;
+    } catch {
+      break;
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    for (const rawMatch of data) {
+      if (isResults && rawMatch.Date && rawMatch.Date.slice(0, 10) < startDateIso) {
+        continue;
+      }
+      const mapped = mapFilgoalJsonMatch(rawMatch, status);
+      if (mapped) collected.push(mapped);
+    }
+
+    const lastDate = data[data.length - 1]?.Date;
+    if (isResults && lastDate && lastDate.slice(0, 10) < startDateIso) break;
+  }
+
+  return collected;
+}
+
+function mergeMatchesUnique(primary: LiveMatchItem[], extra: LiveMatchItem[], sortDir: 'asc' | 'desc'): LiveMatchItem[] {
+  const byId = new Map<string, LiveMatchItem>();
+  for (const m of [...primary, ...extra]) {
+    const key = m.filgoalId || m.id;
+    const prev = byId.get(key);
+    if (!prev) {
+      byId.set(key, m);
+    } else {
+      // Prefer richer JSON metadata (referee, coaches, round, stadium)
+      byId.set(key, {
+        ...prev,
+        ...m,
+        referee: m.referee || prev.referee,
+        homeCoach: m.homeCoach || prev.homeCoach,
+        awayCoach: m.awayCoach || prev.awayCoach,
+        stadium: m.stadium && m.stadium !== 'يُحدد لاحقاً' ? m.stadium : prev.stadium,
+        round: m.round || prev.round,
+        homeTeam: {...prev.homeTeam, logoUrl: m.homeTeam.logoUrl || prev.homeTeam.logoUrl},
+        awayTeam: {...prev.awayTeam, logoUrl: m.awayTeam.logoUrl || prev.awayTeam.logoUrl},
+      });
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => {
+    const ta = a.isoDate ? new Date(a.isoDate).getTime() : 0;
+    const tb = b.isoDate ? new Date(b.isoDate).getTime() : 0;
+    return sortDir === 'asc' ? ta - tb : tb - ta;
+  });
+}
+
+const FOTMOB_TTL_MS = 10 * 60 * 1000;
+const FOTMOB_MIN_REFRESH_GAP_MS = 2 * 60 * 1000;
+let fotmobCache: LiveAdvancedStats | null = null;
+let fotmobLastAttemptMs = 0;
+let fotmobInFlight: Promise<LiveAdvancedStats | undefined> | null = null;
+
+async function fetchFotmobAdvancedStats(force = false): Promise<LiveAdvancedStats | undefined> {
+  const now = Date.now();
+  if (
+    fotmobCache &&
+    !force &&
+    now - new Date(fotmobCache.updatedAt).getTime() < FOTMOB_TTL_MS
+  ) {
+    return fotmobCache;
+  }
+  if (fotmobCache && force && now - fotmobLastAttemptMs < FOTMOB_MIN_REFRESH_GAP_MS) {
+    return fotmobCache;
+  }
+  if (fotmobInFlight) return fotmobInFlight;
+
+  fotmobLastAttemptMs = now;
+  fotmobInFlight = (async () => {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 14000);
+      let html = '';
+      try {
+        const res = await fetch('https://www.fotmob.com/teams/101745/stats/al-ahly-sc', {
+          signal: controller.signal,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+        });
+        if (!res.ok) return fotmobCache ?? undefined;
+        html = await res.text();
+      } finally {
+        clearTimeout(timer);
+      }
+
+      const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+      if (!m) return fotmobCache ?? undefined;
+      const data = JSON.parse(m[1]);
+      const team = data?.props?.pageProps?.fallback?.['team-101745'];
+      const st = team?.stats;
+      if (!st || !Array.isArray(st.teams)) return fotmobCache ?? undefined;
+
+      const seasonObj = Array.isArray(st.tournamentSeasons) ? st.tournamentSeasons[0] : undefined;
+      const season = String(seasonObj?.season || '2026/2027');
+      const leagueName = String(seasonObj?.leagueName || 'Premier League');
+
+      const tableRows: any[] = team?.table?.[0]?.data?.table?.all || [];
+      const ahlyRow = tableRows.find((r) => Number(r?.id) === 101745);
+      const matchesPlayed = Number(ahlyRow?.played) || 0;
+      const scoresMatch = String(ahlyRow?.scoresStr || '').match(/(\d+)\s*-\s*(\d+)/);
+      const goalsFor = scoresMatch ? Number(scoresMatch[1]) : 0;
+      const goalsAgainst = scoresMatch ? Number(scoresMatch[2]) : 0;
+
+      const metrics: Record<string, LiveAdvancedStatMetric> = {};
+      for (const item of st.teams) {
+        const key = String(item?.stat || '').trim();
+        if (!key) continue;
+        const participant =
+          item?.participant && Number(item.participant.teamId) === 101745
+            ? item.participant
+            : Array.isArray(item?.topThree)
+              ? item.topThree.find((t: any) => Number(t?.teamId) === 101745)
+              : undefined;
+        const rawVal = Number(participant?.value ?? participant?.stat?.value);
+        if (!Number.isFinite(rawVal)) continue;
+
+        const leader = Array.isArray(item?.topThree) ? item.topThree[0] : undefined;
+        metrics[key] = {
+          key,
+          value: rawVal,
+          rank: Number(participant?.rank) || undefined,
+          leaderName: leader?.name ? String(leader.name) : undefined,
+          leaderValue: Number.isFinite(Number(leader?.value)) ? Number(leader.value) : undefined,
+        };
+      }
+
+      const payload: LiveAdvancedStats = {
+        season,
+        leagueName,
+        matchesPlayed,
+        goalsFor,
+        goalsAgainst,
+        possessionAvg: metrics.possession_percentage_team,
+        xgFor: metrics.expected_goals_team,
+        xgAgainst: metrics.expected_goals_conceded_team,
+        xgDiff: metrics._xg_diff_team,
+        rating: metrics.rating_team,
+        metrics,
+        sourceLabel: `FotMob · الدوري المصري ${season}`,
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (!payload.possessionAvg && !payload.xgFor) {
+        return fotmobCache ?? undefined;
+      }
+
+      fotmobCache = payload;
+      return payload;
+    } catch {
+      return fotmobCache ?? undefined;
+    } finally {
+      fotmobInFlight = null;
+    }
+  })();
+
+  return fotmobInFlight;
+}
+
+let fotmobAssistsCache: {items: Array<{name: string; assists: number}>; updatedAtMs: number} | null = null;
+
+async function fetchFotmobPlayerAssists(force = false): Promise<Array<{name: string; assists: number}>> {
+  if (
+    !force &&
+    fotmobAssistsCache &&
+    Date.now() - fotmobAssistsCache.updatedAtMs < FOTMOB_TTL_MS
+  ) {
+    return fotmobAssistsCache.items;
+  }
+
+  try {
+    let fetchAllUrl = 'https://data.fotmob.com/stats/519/season/1000000504/goal_assist.json';
+    const fallbackItems: Array<{name: string; assists: number}> = [];
+
+    const statsHtml = await fetchTextSafe('https://www.fotmob.com/teams/101745/stats/al-ahly-sc', 9000);
+    if (statsHtml) {
+      const m = statsHtml.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+      if (m) {
+        const data = JSON.parse(m[1]);
+        const playersStats: any[] = data?.props?.pageProps?.fallback?.['team-101745']?.stats?.players ?? [];
+        const assistStat = playersStats.find(
+          (p) => p?.name === 'goal_assist' || p?.localizedTitleId === 'goal_assist_title'
+        );
+        if (assistStat?.fetchAllUrl) {
+          fetchAllUrl = String(assistStat.fetchAllUrl);
+        }
+        for (const t of assistStat?.topThree ?? []) {
+          if (Number(t?.teamId) === 101745 && t?.name && Number(t?.value) > 0) {
+            fallbackItems.push({name: String(t.name), assists: Number(t.value)});
+          }
+        }
+      }
+    }
+
+    const jsonStr = await fetchTextSafe(fetchAllUrl, 8000);
+    if (jsonStr) {
+      const parsed = JSON.parse(jsonStr);
+      const list: any[] = parsed?.TopLists?.[0]?.StatList ?? [];
+      const ahlyAssists = list
+        .filter((r) => Number(r?.TeamId) === 101745 && r?.ParticipantName && Number(r?.StatValue) > 0)
+        .map((r) => ({name: String(r.ParticipantName), assists: Number(r.StatValue)}));
+      if (ahlyAssists.length > 0) {
+        fotmobAssistsCache = {items: ahlyAssists, updatedAtMs: Date.now()};
+        return ahlyAssists;
+      }
+    }
+
+    if (fallbackItems.length > 0) {
+      fotmobAssistsCache = {items: fallbackItems, updatedAtMs: Date.now()};
+      return fallbackItems;
+    }
+    return fotmobAssistsCache?.items ?? [];
+  } catch {
+    return fotmobAssistsCache?.items ?? [];
+  }
+}
+
+const PLAYER_AR_EN_ALIASES: Array<{ar: RegExp; en: RegExp}> = [
+  {ar: /زيزو/, en: /\bzizo\b/i},
+  {ar: /بن\s*شرقي|بنشرقي/, en: /bencharki/i},
+  {ar: /محمد هاني/, en: /mohamed\s*hany/i},
+  {ar: /بن\s*جديدة|بنجديدة/, en: /benjdida/i},
+  {ar: /الشحات/, en: /shahat/i},
+  {ar: /مروان عطية/, en: /marwan\s*attia/i},
+  {ar: /توفيق محمد/, en: /tawfik/i},
+  {ar: /كوكا/, en: /koka/i},
+  {ar: /أفشة|افشة/, en: /afsha/i},
+  {ar: /محمود صلاح/, en: /mahmoud\s*salah/i},
+  {ar: /عاشور/, en: /ashour/i},
+  {ar: /طاهر/, en: /taher/i},
+  {ar: /ياسر إبراهيم|ياسر ابراهيم/, en: /yasser\s*ibrahim/i},
+  {ar: /أشرف داري|اشرف داري/, en: /\bdari\b/i},
+  {ar: /علي محمود/, en: /ali\s*mahmoud/i},
+  {ar: /الساعي/, en: /saeey|saey/i},
+  {ar: /هادي رياض/, en: /reyad|riad/i},
+  {ar: /بقرار/, en: /bakrar/i},
+  {ar: /معوض/, en: /moawad/i},
+  {ar: /أقطاي|اقطاي/, en: /aqtay|oktay/i},
+  {ar: /محمد شريف/, en: /sherif/i},
+  {ar: /ربيعة/, en: /rabia/i},
+  {ar: /كريم فؤاد/, en: /fouad/i},
+  {ar: /وسام/, en: /wessam/i},
+  {ar: /تريزيجيه/, en: /trezeguet/i},
+];
+
+function resolvePlayerAssists(
+  playerName: string,
+  fmAssists: Array<{name: string; assists: number}>,
+  ykAssists: LiveTeamLeaderRow[]
+): number {
+  let best = 0;
+
+  for (const row of ykAssists) {
+    if (playersMatch(playerName, row.player)) {
+      best = Math.max(best, Number(row.value) || 0);
+    }
+  }
+
+  for (const fm of fmAssists) {
+    const matched = PLAYER_AR_EN_ALIASES.some(
+      (rule) => rule.ar.test(playerName) && rule.en.test(fm.name)
+    );
+    if (matched) {
+      best = Math.max(best, fm.assists);
+    }
+  }
+
+  return best;
+}
+
+async function refreshClubLiveCache(force = false): Promise<ClubLivePayload> {
+  const now = Date.now();
+  if (clubCache && !force && now - new Date(clubCache.updatedAt).getTime() < CLUB_TTL_MS) {
+    return clubCache;
+  }
+  if (clubCache && force && now - clubLastAttemptMs < CLUB_MIN_REFRESH_GAP_MS) {
+    return clubCache;
+  }
+  if (clubInFlight) return clubInFlight;
+
+  clubLastAttemptMs = now;
+  clubInFlight = (async () => {
+    const parseYallakoraTeamLeaders = (html: string): LiveTeamLeaders | undefined => {
+      const parseSection = (heading: string): LiveTeamLeaderRow[] => {
+        const headingIdx = html.indexOf(`<h3>${heading}</h3>`);
+        if (headingIdx < 0) return [];
+        const slice = html.slice(headingIdx, headingIdx + 12000);
+        const ulMatch = slice.match(/<ul>([\s\S]*?)<\/ul>/i);
+        if (!ulMatch) return [];
+        const rows: LiveTeamLeaderRow[] = [];
+        const liMatches = ulMatch[1].match(/<li>[\s\S]*?<\/li>/gi) || [];
+        for (const li of liMatches) {
+          const rankM = li.match(/<p class="rank">\s*(\d+)\s*<\/p>/i);
+          const nameM = li.match(/<div class="name">[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i);
+          const numM = li.match(/<div class="num">[\s\S]*?<p>\s*([\d,]+)\s*<\/p>/i);
+          const imgM = li.match(/<img[^>]+src="([^"]+)"/i);
+          const player = nameM ? stripHtmlTags(nameM[1]).trim() : '';
+          const value = numM ? Number(numM[1].replace(/,/g, '')) : 0;
+          if (!player || value <= 0) continue;
+          const photoUrl = imgM?.[1]?.trim();
+          rows.push({
+            rank: rankM ? Number(rankM[1]) : rows.length + 1,
+            player,
+            photoUrl: photoUrl && /^https?:\/\//i.test(photoUrl) ? photoUrl : undefined,
+            value,
+          });
+          if (rows.length >= 10) break;
+        }
+        return rows;
+      };
+      const assists = parseSection('صانعو الأهداف');
+      const minutes = parseSection('مشاركات بالدقائق');
+      if (assists.length === 0 && minutes.length === 0) return undefined;
+      return {assists, minutes, sourceLabel: 'الدوري المصري · يلا كورة'};
+    };
+
+    const [
+      leagueHtml,
+      confedHtml,
+      fixturesHtml,
+      resultsHtml,
+      scorersHtml,
+      yallakoraStatsHtml,
+      extraFixtures,
+      extraResults,
+      advancedStats,
+      fotmobAssists,
+    ] = await Promise.all([
+      fetchTextSafe('https://www.filgoal.com/championships/1667/standings/%D8%A7%D9%84%D8%AF%D9%88%D8%B1%D9%8A-%D8%A7%D9%84%D9%85%D8%B5%D8%B1%D9%8A', 9000),
+      fetchTextSafe('https://www.filgoal.com/championships/1669/standings/%D9%83%D8%A3%D8%B3-%D8%A7%D9%84%D9%83%D9%88%D9%86%D9%81%D8%AF%D8%B1%D8%A7%D9%84%D9%8A%D8%A9', 9000),
+      fetchTextSafe('https://www.filgoal.com/teams/1/matches-fixtures/%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A', 9000),
+      fetchTextSafe('https://www.filgoal.com/teams/1/matches-results/%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A', 9000),
+      fetchTextSafe('https://www.filgoal.com/teams/1/scorers/%D8%A7%D9%84%D8%A3%D9%87%D9%84%D9%8A', 9000),
+      fetchTextSafe('https://www.yallakora.com/egyptian-league/3031/team-stats/1461/%d8%a7%d9%84%d8%a3%d9%87%d9%84%d9%8a', 9000),
+      fetchFilgoalAjaxMatches(false, '2026-07-01'),
+      fetchFilgoalAjaxMatches(true, '2026-07-01'),
+      fetchFotmobAdvancedStats(force),
+      fetchFotmobPlayerAssists(force),
+    ]);
+
+    const leagueStandings = leagueHtml ? parseFilgoalStandingsTable(leagueHtml) : [];
+
+    // Extract ALL 4 Confederation Cup groups cleanly
+    const africaGroups: LiveStandingGroup[] = [];
+    let africaStandings: LiveStandingRow[] = [];
+    const defaultGroupNames = [
+      'المجموعة الأولى',
+      'المجموعة الثانية',
+      'المجموعة الثالثة',
+      'المجموعة الرابعة',
+      'المجموعة الخامسة',
+      'المجموعة السادسة',
+    ];
+    if (confedHtml) {
+      const groupHeadings = [
+        ...confedHtml.matchAll(/<h[2-4][^>]*>([^<]*مجموع[^<]*)<\/h[2-4]>/gi),
+      ].map((m) => stripHtmlTags(m[1]).replace(/^ترتيب\s+/, '').trim());
+
+      const groupTables = confedHtml.split(/class="fg_tbl/i).slice(1);
+      const validGroupTables = groupTables
+        .map((tbl) => parseFilgoalStandingsTable(tbl))
+        .filter((rows) => rows.length >= 2 && rows.length <= 6);
+
+      validGroupTables.forEach((rows, idx) => {
+        const hasAhly = rows.some((r) => r.team.isAhly);
+        const name = groupHeadings[idx] || defaultGroupNames[idx] || `المجموعة ${idx + 1}`;
+        africaGroups.push({name, hasAhly, rows});
+        if (hasAhly && africaStandings.length === 0) {
+          africaStandings = rows;
+        }
+      });
+
+      if (africaStandings.length === 0 && africaGroups[0]) {
+        africaStandings = africaGroups[0].rows;
+      }
+    }
+
+    const page1Fixtures = fixturesHtml ? parseFilgoalMatchCards(fixturesHtml, 'upcoming') : [];
+    const page1Results = resultsHtml ? parseFilgoalMatchCards(resultsHtml, 'finished') : [];
+    const upcomingMatches = mergeMatchesUnique(page1Fixtures, extraFixtures, 'asc');
+    const finishedMatches = mergeMatchesUnique(page1Results, extraResults, 'desc');
+    const rawScorers = scorersHtml ? parseFilgoalScorers(scorersHtml, true) : [];
+    const teamLeaders = yallakoraStatsHtml ? parseYallakoraTeamLeaders(yallakoraStatsHtml) : undefined;
+    const topScorers = rawScorers
+      .map((s) => ({
+        ...s,
+        assists: resolvePlayerAssists(s.player, fotmobAssists, teamLeaders?.assists ?? []),
+      }))
+      .sort((a, b) => b.goals - a.goals || b.assists - a.assists || a.matches - b.matches)
+      .map((s, idx) => ({...s, rank: idx + 1}));
+
+    if (
+      leagueStandings.length === 0 &&
+      upcomingMatches.length === 0 &&
+      finishedMatches.length === 0
+    ) {
+      if (clubCache) return clubCache;
+      throw new Error('تعذر جلب الترتيب والمباريات الحقيقية من المصادر حالياً.');
+    }
+
+    const ahlyRow = leagueStandings.find((r) => r.team.isAhly);
+    const leagueRoundLabel = ahlyRow
+      ? `الدوري المصري · بعد ${ahlyRow.played} مباراة للأهلي`
+      : 'الدوري المصري — تحديث مباشر';
+
+    const sources: GroundedSource[] = [
+      {title: 'في الجول — جدول الدوري', url: 'https://www.filgoal.com/championships/1667/standings/'},
+      {title: 'في الجول — مباريات الأهلي', url: 'https://www.filgoal.com/teams/1/matches'},
+      {title: 'في الجول — كأس الكونفدرالية', url: 'https://www.filgoal.com/championships/1669/standings/'},
+      {title: 'يلا كورة — إحصائيات الأهلي', url: 'https://www.yallakora.com/egyptian-league/3031/team-stats/1461/%d8%a7%d9%84%d8%a3%d9%87%d9%84%d9%8a'},
+      {title: 'FotMob — الاستحواذ وxG', url: 'https://www.fotmob.com/teams/101745/stats/al-ahly-sc'},
+    ];
+
+    const payload: ClubLivePayload = {
+      standings: leagueStandings,
+      africaStandings,
+      africaGroups,
+      upcomingMatches,
+      finishedMatches,
+      topScorers,
+      teamLeaders,
+      advancedStats,
+      asOfLabel: 'محدّث مباشرة',
+      leagueRoundLabel,
+      africaGroupLabel: 'كأس الكونفدرالية — جميع المجموعات',
+      updatedAt: new Date().toISOString(),
+      sources,
+    };
+
+    clubCache = payload;
+    return payload;
+  })().finally(() => {
+    clubInFlight = null;
+  });
+
+  return clubInFlight;
+}
+
+// ============================================================
+// Express App & Routes
+// ============================================================
+async function startServer() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({limit: '100kb'}));
+
+  app.get('/api/news', async (req: Request, res: Response) => {
+    const force = req.query.refresh === '1';
+    try {
+      const data = await refreshNewsCache(force);
+      const refreshedArticles = data.articles.map((art) => ({
+        ...art,
+        dateLabel: formatRelativeArabicDate(art.publishedAt),
+      }));
+      res.json({...data, articles: refreshedArticles});
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'تعذر جلب الأخبار الكاملة حالياً.';
+      res.status(502).json({error: message});
+    }
+  });
+
+  app.get('/api/club-live', async (req: Request, res: Response) => {
+    const force = req.query.refresh === '1';
+    try {
+      const data = await refreshClubLiveCache(force);
+      res.json(data);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'تعذر جلب الترتيب والمباريات الحقيقية حالياً.';
+      res.status(502).json({error: message});
+    }
+  });
+
+  app.get('/api/match/:filgoalId', async (req: Request, res: Response) => {
+    const filgoalId = String(req.params.filgoalId || '');
+    if (!/^\d{3,9}$/.test(filgoalId)) {
+      res.status(400).json({error: 'معرّف المباراة غير صالح.'});
+      return;
+    }
+    const force = req.query.refresh === '1';
+    try {
+      const detail = await fetchFilgoalMatchDetail(filgoalId, force);
+      res.json(detail);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'تعذر جلب تفاصيل وأحداث المباراة حالياً.';
+      res.status(502).json({error: message});
+    }
+  });
+
+  // ============================================================
+  // Real-Time Live Match Feed (used internally for 3s alerts)
+  // ============================================================
+  app.get('/api/yallashoot/live', async (req: Request, res: Response) => {
+    try {
+      const requestedId = String(req.query.ysMatchId || '').trim();
+      const home = String(req.query.home || '').trim();
+      const away = String(req.query.away || '').trim();
+      const statusHint = String(req.query.status || '').trim();
+
+      let live = await resolveYsMatchLive({
+        ysMatchId: requestedId || undefined,
+        home: home || undefined,
+        away: away || undefined,
+        statusHint: statusHint || undefined,
+      });
+
+      if (!live && !requestedId && !(home && away)) {
+        const schedule = await fetchYsSchedule(false);
+        const fallback =
+          (statusHint === 'finished' ? schedule.find((c) => c.statusCode === 4) : undefined) ??
+          schedule.find((c) => c.statusCode >= 1 && c.statusCode <= 3) ??
+          schedule[0];
+        if (fallback) {
+          live = await fetchYsMatchLive(fallback.ysMatchId, {
+            homeName: fallback.homeName,
+            awayName: fallback.awayName,
+          });
+        }
+      }
+
+      if (!live) {
+        res.status(404).json({error: 'لم يتم العثور على تفاصيل المباراة حالياً.'});
+        return;
+      }
+
+      res.json(live);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'تعذر جلب التحديث اللحظي للمباراة.';
+      res.status(502).json({error: message});
+    }
+  });
+
+  if (!isProduction) {
+    const {createServer: createViteServer} = await import('vite');
+    const vite = await createViteServer({
+      server: {middlewareMode: true},
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Al Ahly live server running on http://localhost:${PORT}`);
+    void refreshNewsCache(true).catch(() => {});
+    void refreshClubLiveCache(true).catch(() => {});
+    void fetchAhlySquad().catch(() => {});
+
+    const newsTimer = setInterval(() => {
+      void refreshNewsCache(true).catch(() => {});
+    }, NEWS_TTL_MS);
+    const clubTimer = setInterval(() => {
+      void refreshClubLiveCache(true).catch(() => {});
+    }, CLUB_TTL_MS);
+    if (typeof newsTimer.unref === 'function') newsTimer.unref();
+    if (typeof clubTimer.unref === 'function') clubTimer.unref();
+  });
+}
+
+export {fetchFilgoalMatchDetail, refreshClubLiveCache};
+
+if (process.env.SKIP_SERVER_LISTEN !== '1') {
+  void startServer();
+}
