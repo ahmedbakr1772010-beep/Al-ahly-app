@@ -1135,6 +1135,7 @@ async function fetchJournalistYouTubeNews(): Promise<LiveNewsArticle[]> {
         const desc = getTagContent(entry, 'media:description').trim();
         if (!videoId || !title) continue;
         if (/#shorts/i.test(title) || isIrrelevantAhly(title)) continue;
+        if (/حلقة كاملة|البث المباشر|برنامج كامل|الرئيسية كاملة|بودكاست كامل/i.test(title)) continue;
         if (!ahlyRegex.test(`${title} ${desc}`)) continue;
         if (cfg.requireNameInText && !/ريهام حمدي/.test(`${title} ${desc}`)) continue;
 
@@ -1144,12 +1145,19 @@ async function fetchJournalistYouTubeNews(): Promise<LiveNewsArticle[]> {
           : pubDate.toISOString();
         if (nowMs - new Date(publishedAt).getTime() > SEVEN_DAYS_MS) continue;
 
-        const cleanedParas = cleanYoutubeVideoDesc(desc);
-        const leadPara = `تصريحات وكواليس جديدة عن النادي الأهلي يقدمها ${cfg.journalist}: ${title}.`;
-        const body =
-          cleanedParas.length > 0
-            ? [leadPara, ...cleanedParas]
-            : [leadPara, `يمكنك مشاهدة الفيديو الكامل مباشرة داخل هذه الصفحة من المصدر: ${cfg.channelLabel}.`];
+        const rawLines = decodeHtmlEntities(desc)
+          .split(/\r?\n/)
+          .map((l) => l.replace(/https?:\/\/\S+/g, '').replace(/#[\p{L}\p{N}_]+/gu, '').trim())
+          .filter((l) => l.length >= 20 && !/اشتركوا|تابعونا|للاشتراك|جميع الحقوق|قناة خاصة|تواصل اجتماعي/i.test(l));
+
+        const leadPara = `أبرز تفاصيل وكواليس حلقة ${cfg.journalist} حول النادي الأهلي: "${title}".`;
+        const body = [
+          leadPara,
+          rawLines.length > 0
+            ? rawLines.slice(0, 3).join(' ')
+            : `تناول الإعلامي ${cfg.journalist} في هذه التغطية الخاصة أحدث أخبار النادي الأهلي وكواليس الفريق الأول والصفقات، مع استعراض تحليلي لأبرز المستجدات الرياضية.`,
+          'يمكنكم متابعة تفاصيل الفيديو بالكامل ومشاهدته مباشرة داخل هذه الصفحة.'
+        ];
 
         const sourceUrl = `https://www.youtube.com/watch?v=${videoId}`;
         picked.push({
