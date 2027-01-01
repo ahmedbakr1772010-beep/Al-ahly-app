@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,22 +9,31 @@ import {
   ChevronRight,
   Globe,
   Moon,
+  RefreshCw,
   RotateCcw,
+  Search,
   Settings,
+  Star,
   Sun,
   Trophy,
+  Users,
 } from 'lucide-react';
 import {
   AppSettings,
   AutoRefreshMinutes,
   ClubStory,
   FontSizeOption,
+  LineupPlayer,
+  MatchItem,
   MoreSection,
   NewsArticle,
   NumeralSystem,
+  PlayerSeasonProfile,
+  ScorerRow,
   StoryEra,
   TrophyItem,
 } from '../types';
+import {AHLY_PLAYER_PROFILES, resolvePlayerProfile} from '../data/playerProfiles';
 import {formatNum, formatTextDigits} from '../utils/format';
 import {STRINGS} from '../utils/i18n';
 import {AhlyEmblem} from './ClubBadge';
@@ -35,13 +44,24 @@ interface MoreViewProps {
   stories: ClubStory[];
   news: NewsArticle[];
   trophies: TrophyItem[];
+  scorers?: ScorerRow[];
+  matches?: MatchItem[];
   savedNewsIds: string[];
   savedStoryIds: string[];
   settings: AppSettings;
   notificationPermission: NotificationPermission | 'unsupported';
+  notificationStatus?: {tone: 'ok' | 'warn' | 'error'; message: string} | null;
   onChangeSection: (section: MoreSection) => void;
   onSelectStory: (story: ClubStory) => void;
   onSelectArticle: (article: NewsArticle) => void;
+  onSelectPlayer?: (player: {
+    name: string;
+    teamName?: string;
+    position?: string;
+    number?: number;
+    photoUrl?: string;
+    rating?: number;
+  }) => void;
   onToggleSaveStory: (id: string) => void;
   onToggleSaveNews: (id: string) => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
@@ -59,18 +79,75 @@ const STORY_ERAS: StoryEra[] = [
   'النجوم والملعب',
 ];
 
+type SquadPositionFilter = 'ALL' | 'GK' | 'DEF' | 'MID' | 'FWD';
+
+function normalizePlayerName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[\u0640\u064B-\u065F]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+const SquadPlayerAvatar: React.FC<{
+  name: string;
+  photoUrl?: string;
+  number?: number;
+  numerals: NumeralSystem;
+}> = ({name, photoUrl, number, numerals}) => {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [photoUrl]);
+
+  return (
+    <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-gradient-to-b from-[#F2F2F7] to-[#E5E5EE] dark:from-[#23232B] dark:to-[#16161C] flex items-center justify-center">
+      {photoUrl && !failed ? (
+        <img
+          src={photoUrl}
+          alt={name}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
+        />
+      ) : (
+        <div className="flex flex-col items-center justify-center gap-1.5 text-[#707080] dark:text-white/40">
+          <AhlyEmblem size={40} className="opacity-75" />
+          <span className="text-[11px] font-bold truncate max-w-[90%] px-2">
+            {name.split(' ')[0]}
+          </span>
+        </div>
+      )}
+      {typeof number === 'number' && number > 0 && (
+        <span className="absolute top-2 end-2 min-w-[26px] h-[22px] px-1.5 rounded-lg bg-[#C1121F] text-white text-[11px] font-extrabold tabular-nums flex items-center justify-center shadow-sm">
+          {formatNum(number, numerals)}
+        </span>
+      )}
+    </div>
+  );
+};
+
 export const MoreView: React.FC<MoreViewProps> = ({
   section,
   stories,
   news,
   trophies,
+  scorers = [],
+  matches = [],
   savedNewsIds,
   savedStoryIds,
   settings,
   notificationPermission,
+  notificationStatus,
   onChangeSection,
   onSelectStory,
   onSelectArticle,
+  onSelectPlayer,
   onToggleSaveStory,
   onToggleSaveNews,
   onUpdateSettings,
@@ -89,6 +166,150 @@ export const MoreView: React.FC<MoreViewProps> = ({
   const [era, setEra] = useState<StoryEra>('الكل');
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetDone, setResetDone] = useState(false);
+  const [squadFilter, setSquadFilter] = useState<SquadPositionFilter>('ALL');
+  const [squadSearch, setSquadSearch] = useState('');
+  const [liveSquad, setLiveSquad] = useState<LineupPlayer[]>([]);
+  const [squadLoading, setSquadLoading] = useState(false);
+  const [squadFetchedOnce, setSquadFetchedOnce] = useState(false);
+
+  const fetchLiveSquad = useCallback(async (force = false) => {
+    setSquadLoading(true);
+    try {
+      const res = await fetch(force ? '/api/squad?refresh=1' : '/api/squad');
+      if (res.ok) {
+        const data = (await res.json()) as {players?: LineupPlayer[]};
+        if (Array.isArray(data.players) && data.players.length > 0) {
+          setLiveSquad(data.players);
+        }
+      }
+    } catch {
+      // Fall back gracefully to built-in catalog + match lineups
+    } finally {
+      setSquadLoading(false);
+      setSquadFetchedOnce(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (section === 'squad' && !squadFetchedOnce) {
+      void fetchLiveSquad(false);
+    }
+  }, [section, squadFetchedOnce, fetchLiveSquad]);
+
+  const squadPlayers = useMemo<PlayerSeasonProfile[]>(() => {
+    const byName = new Map<string, PlayerSeasonProfile>();
+
+    const upsert = (input: {
+      name: string;
+      position?: string;
+      number?: number;
+      photoUrl?: string;
+      rating?: number;
+    }) => {
+      const cleanName = input.name?.trim();
+      if (!cleanName) return;
+      const key = normalizePlayerName(cleanName);
+      const existing = byName.get(key);
+      if (existing) {
+        byName.set(key, {
+          ...existing,
+          photoUrl: existing.photoUrl || input.photoUrl,
+          number: existing.number ?? input.number,
+          rating: existing.rating ?? input.rating,
+        });
+        return;
+      }
+      const profile = resolvePlayerProfile(
+        {
+          name: cleanName,
+          teamName: 'الأهلي',
+          position: input.position,
+          number: input.number,
+          photoUrl: input.photoUrl,
+          rating: input.rating,
+        },
+        scorers
+      );
+      byName.set(key, {
+        ...profile,
+        teamName: 'الأهلي',
+        isAhly: true,
+        photoUrl: input.photoUrl || profile.photoUrl,
+      });
+    };
+
+    // 1. Live FilGoal roster first so current squad & authentic photos lead
+    for (const p of liveSquad) {
+      upsert(p);
+    }
+
+    // 2. If live squad didn't load yet, seed from preset catalog
+    if (liveSquad.length === 0) {
+      for (const p of AHLY_PLAYER_PROFILES) {
+        upsert({
+          name: p.name,
+          position: p.position,
+          number: p.number,
+          photoUrl: p.photoUrl,
+          rating: p.rating,
+        });
+      }
+    }
+
+    // 3. Enrich photos/players from live Al Ahly scorers & match lineups
+    for (const s of scorers) {
+      if (s.isAhly) {
+        const key = normalizePlayerName(s.player);
+        const existing = byName.get(key);
+        if (existing) {
+          if (!existing.photoUrl && s.photoUrl) {
+            byName.set(key, {...existing, photoUrl: s.photoUrl, goals: s.goals, assists: s.assists});
+          }
+        } else if (liveSquad.length === 0) {
+          upsert({name: s.player, photoUrl: s.photoUrl});
+        }
+      }
+    }
+
+    for (const m of matches) {
+      const ahlyPlayers: LineupPlayer[] = [];
+      if (m.homeTeam?.isAhly) {
+        if (m.homeLineupPlayers) ahlyPlayers.push(...m.homeLineupPlayers);
+        if (m.homeBenchPlayers) ahlyPlayers.push(...m.homeBenchPlayers);
+      }
+      if (m.awayTeam?.isAhly) {
+        if (m.awayLineupPlayers) ahlyPlayers.push(...m.awayLineupPlayers);
+        if (m.awayBenchPlayers) ahlyPlayers.push(...m.awayBenchPlayers);
+      }
+      for (const p of ahlyPlayers) {
+        const key = normalizePlayerName(p.name);
+        const existing = byName.get(key);
+        if (existing) {
+          byName.set(key, {
+            ...existing,
+            photoUrl: existing.photoUrl || p.photoUrl,
+            number: existing.number ?? p.number,
+          });
+        }
+      }
+    }
+
+    const posRank: Record<PlayerSeasonProfile['position'], number> = {
+      GK: 0,
+      DEF: 1,
+      MID: 2,
+      FWD: 3,
+    };
+
+    return Array.from(byName.values()).sort((a, b) => {
+      const diff = (posRank[a.position] ?? 2) - (posRank[b.position] ?? 2);
+      if (diff !== 0) return diff;
+      const numA = a.number ?? 99;
+      const numB = b.number ?? 99;
+      if (numA !== numB) return numA - numB;
+      return a.name.localeCompare(b.name, 'ar');
+    });
+  }, [liveSquad, scorers, matches]);
 
   const totalSaved = savedNewsIds.length + savedStoryIds.length;
   const totalTrophiesCount = useMemo(
@@ -139,6 +360,15 @@ export const MoreView: React.FC<MoreViewProps> = ({
   /* ========== MENU HUB ========== */
   if (section === 'menu') {
     const items = [
+      {
+        id: 'squad' as const,
+        icon: Users,
+        title: t.squadTitle,
+        description: isRtl
+          ? 'تشكيلة الفريق الأول بصورهم وأرقام الموسم وتفاصيل كل لاعب'
+          : 'First-team players with portraits and full season stats',
+        meta: formatNum(squadPlayers.length, numerals),
+      },
       {
         id: 'stories' as const,
         icon: BookOpen,
@@ -257,6 +487,220 @@ export const MoreView: React.FC<MoreViewProps> = ({
             );
           })}
         </div>
+      </div>
+    );
+  }
+
+  /* ========== SQUAD LIST ========== */
+  if (section === 'squad') {
+    const queryNorm = normalizePlayerName(squadSearch);
+    const filteredSquad = squadPlayers.filter((p) => {
+      if (squadFilter !== 'ALL' && p.position !== squadFilter) return false;
+      if (!queryNorm) return true;
+      return (
+        normalizePlayerName(p.name).includes(queryNorm) ||
+        String(p.number ?? '').includes(squadSearch.trim()) ||
+        normalizePlayerName(p.positionLabel).includes(queryNorm)
+      );
+    });
+
+    const posFilters: Array<{id: SquadPositionFilter; label: string; count: number}> = [
+      {id: 'ALL', label: t.allCompetitions, count: squadPlayers.length},
+      {
+        id: 'GK',
+        label: isRtl ? 'حراس المرمى' : 'Goalkeepers',
+        count: squadPlayers.filter((p) => p.position === 'GK').length,
+      },
+      {
+        id: 'DEF',
+        label: isRtl ? 'الدفاع' : 'Defenders',
+        count: squadPlayers.filter((p) => p.position === 'DEF').length,
+      },
+      {
+        id: 'MID',
+        label: isRtl ? 'خط الوسط' : 'Midfielders',
+        count: squadPlayers.filter((p) => p.position === 'MID').length,
+      },
+      {
+        id: 'FWD',
+        label: isRtl ? 'الهجوم' : 'Forwards',
+        count: squadPlayers.filter((p) => p.position === 'FWD').length,
+      },
+    ];
+
+    const groups: Array<{key: PlayerSeasonProfile['position']; title: string; players: PlayerSeasonProfile[]}> = (
+      [
+        {key: 'GK' as const, title: isRtl ? 'حراس المرمى' : 'Goalkeepers'},
+        {key: 'DEF' as const, title: isRtl ? 'خط الدفاع' : 'Defenders'},
+        {key: 'MID' as const, title: isRtl ? 'خط الوسط' : 'Midfielders'},
+        {key: 'FWD' as const, title: isRtl ? 'خط الهجوم' : 'Forwards'},
+      ]
+    )
+      .map((g) => ({
+        ...g,
+        players: filteredSquad.filter((p) => p.position === g.key),
+      }))
+      .filter((g) => g.players.length > 0);
+
+    const renderCard = (player: PlayerSeasonProfile) => {
+      const isGk = player.position === 'GK';
+      return (
+        <button
+          key={`${player.position}-${player.name}`}
+          type="button"
+          onClick={() =>
+            onSelectPlayer?.({
+              name: player.name,
+              teamName: player.teamName,
+              position: player.position,
+              number: player.number,
+              photoUrl: player.photoUrl,
+              rating: player.rating,
+            })
+          }
+          className="group bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/60 rounded-2xl p-2.5 sm:p-3 flex flex-col text-start transition-all hover:shadow-md cursor-pointer"
+        >
+          <SquadPlayerAvatar
+            name={player.name}
+            photoUrl={player.photoUrl}
+            number={player.number}
+            numerals={numerals}
+          />
+          <div className="pt-2.5 flex-1 flex flex-col justify-between gap-1.5">
+            <div>
+              <div className="font-display text-sm font-bold text-[#141418] dark:text-white leading-snug truncate group-hover:text-[#C1121F] transition-colors">
+                {player.name}
+              </div>
+              <div className="text-[11px] text-[#646473] dark:text-[#9E9EAE] truncate mt-0.5">
+                {player.positionLabel}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-1 pt-2 border-t border-[#F1F1F5] dark:border-white/[0.06] text-[11px] tabular-nums">
+              <span className="text-[#5A5A68] dark:text-[#B4B4C2] font-semibold truncate">
+                {isGk
+                  ? isRtl
+                    ? `${formatNum(player.cleanSheets ?? 0, numerals)} كلين شيت`
+                    : `${formatNum(player.cleanSheets ?? 0, numerals)} CS`
+                  : isRtl
+                    ? `${formatNum(player.goals ?? 0, numerals)} هدف · ${formatNum(player.assists ?? 0, numerals)} أ`
+                    : `${formatNum(player.goals ?? 0, numerals)}G · ${formatNum(player.assists ?? 0, numerals)}A`}
+              </span>
+              {typeof player.rating === 'number' && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/12 text-amber-700 dark:text-amber-300 font-bold shrink-0">
+                  <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
+                  <span>{formatNum(player.rating.toFixed(1), numerals)}</span>
+                </span>
+              )}
+            </div>
+          </div>
+        </button>
+      );
+    };
+
+    return (
+      <div className="animate-view-fade space-y-5">
+        <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#E6E6EB] dark:border-white/[0.08]">
+          <div className="flex items-start gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => onChangeSection('menu')}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white dark:bg-[#17171C] border border-[#E4E4EA] dark:border-white/[0.08] text-[#141418] dark:text-white hover:border-[#C1121F]/50 transition-colors shrink-0 cursor-pointer"
+              aria-label={t.navMore}
+            >
+              <BackIcon className="w-5 h-5" />
+            </button>
+            <div className="min-w-0 pt-0.5">
+              <h1 className="font-display text-2xl font-bold text-[#141418] dark:text-white leading-tight">
+                {t.squadTitle}
+              </h1>
+              <p className="text-sm text-[#60606F] dark:text-[#9E9EAE] mt-1">
+                {isRtl
+                  ? `قائمة لاعبي الأهلي (${formatNum(squadPlayers.length, numerals)} لاعب) · اضغط على أي لاعب لعرض أرقامه هذا الموسم`
+                  : `Al Ahly first-team squad (${formatNum(squadPlayers.length, numerals)}) · Tap any player for season stats`}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void fetchLiveSquad(true)}
+            disabled={squadLoading}
+            className="min-h-[40px] min-w-[40px] px-3 rounded-xl bg-white dark:bg-[#17171C] border border-[#E4E4EA] dark:border-white/[0.08] text-[#141418] dark:text-white hover:border-[#C1121F]/50 inline-flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+            aria-label={isRtl ? 'تحديث القائمة' : 'Refresh squad'}
+          >
+            <RefreshCw className={`w-4 h-4 ${squadLoading ? 'animate-spin text-[#C1121F]' : ''}`} />
+            <span className="hidden sm:inline">{isRtl ? 'تحديث' : 'Refresh'}</span>
+          </button>
+        </div>
+
+        {/* Search Input */}
+        <div className="relative">
+          <Search className="w-4 h-4 text-[#808090] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+          <input
+            type="search"
+            value={squadSearch}
+            onChange={(e) => setSquadSearch(e.target.value)}
+            placeholder={
+              isRtl ? 'ابحث باسم اللاعب أو رقم القميص...' : 'Search by player name or number...'
+            }
+            className="w-full min-h-[44px] ps-10 pe-4 rounded-xl bg-white dark:bg-[#17171C] border border-[#E4E4EA] dark:border-white/[0.08] text-sm text-[#141418] dark:text-white placeholder:text-[#8E8E9E] focus:outline-none focus:border-[#C1121F]/60 transition-colors"
+          />
+        </div>
+
+        {/* Position Filters */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          {posFilters.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setSquadFilter(f.id)}
+              className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
+                squadFilter === f.id
+                  ? 'bg-[#C1121F] text-white'
+                  : 'bg-white dark:bg-[#17171C] border border-[#E4E4EA] dark:border-white/[0.08] text-[#4A4A57] dark:text-[#C4C4D0] hover:border-[#C1121F]/50'
+              }`}
+            >
+              <span>{f.label}</span>
+              <span
+                className={`text-[10.5px] tabular-nums ${
+                  squadFilter === f.id ? 'text-white/85' : 'text-[#808090] dark:text-[#9898A8]'
+                }`}
+              >
+                {formatNum(f.count, numerals)}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {groups.length === 0 ? (
+          <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-10 text-center">
+            <Users className="w-8 h-8 text-[#9E9EAE] mx-auto mb-3" />
+            <p className="font-display font-bold text-base text-[#141418] dark:text-white">
+              {isRtl ? 'لا يوجد لاعب مطابق للبحث' : 'No matching players found'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-7">
+            {groups.map((group) => (
+              <section key={group.key} className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-base md:text-lg font-bold text-[#141418] dark:text-white flex items-center gap-2">
+                    <span className="w-1.5 h-5 rounded-full bg-[#C1121F]" />
+                    <span>{group.title}</span>
+                  </h2>
+                  <span className="text-xs font-medium text-[#707080] dark:text-[#9E9EAE] tabular-nums">
+                    {formatNum(group.players.length, numerals)} {isRtl ? 'لاعب' : 'players'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+                  {group.players.map(renderCard)}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -844,8 +1288,14 @@ export const MoreView: React.FC<MoreViewProps> = ({
             <button
               type="button"
               onClick={onRequestNotificationPermission}
-              disabled={notificationPermission === 'granted' || notificationPermission === 'unsupported'}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#C1121F] hover:bg-[#9E0E19] disabled:bg-emerald-600/80 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-default whitespace-nowrap"
+              disabled={notificationPermission === 'unsupported'}
+              className={`min-h-[40px] px-3.5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                notificationPermission === 'unsupported'
+                  ? 'bg-emerald-600/80 cursor-default'
+                  : notificationPermission === 'granted'
+                    ? 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer'
+                    : 'bg-[#C1121F] hover:bg-[#9E0E19] cursor-pointer'
+              }`}
             >
               <Bell className="w-3.5 h-3.5" />
               <span>
@@ -873,6 +1323,21 @@ export const MoreView: React.FC<MoreViewProps> = ({
             </button>
           </div>
         </div>
+
+        {notificationStatus && (
+          <div
+            className={`px-5 py-2.5 text-xs font-medium ${
+              notificationStatus.tone === 'ok'
+                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : notificationStatus.tone === 'warn'
+                  ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                  : 'bg-[#C1121F]/10 text-[#9E0E19] dark:text-[#FF9AA2]'
+            }`}
+            role="status"
+          >
+            {notificationStatus.message}
+          </div>
+        )}
 
         {notificationItems.map((item) => {
           const enabled = settings.notifications[item.key];

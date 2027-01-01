@@ -36,6 +36,7 @@ interface AnalyticsViewProps {
   advancedStats?: AdvancedTeamStats;
   numerals: NumeralSystem;
   language: AppLanguage;
+  onSelectPlayer?: (player: {name: string; teamName?: string; photoUrl?: string}) => void;
 }
 
 interface NormalizedMatch {
@@ -205,6 +206,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   advancedStats,
   numerals,
   language,
+  onSelectPlayer,
 }) => {
   const isRtl = language === 'ar';
   const [scope, setScope] = useState<'all' | 'official'>('official');
@@ -1415,6 +1417,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 }
                 pct={Math.round((s.goals / max) * 100)}
                 colorCls="bg-[#C1121F]"
+                onClick={
+                  onSelectPlayer
+                    ? () => onSelectPlayer({name: s.player, teamName: 'الأهلي', photoUrl: s.photoUrl})
+                    : undefined
+                }
               />
             );
           })}
@@ -1453,6 +1460,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   valueLabel={fmt(r.value)}
                   pct={Math.round((r.value / max) * 100)}
                   colorCls="bg-[#D99A00]"
+                  onClick={
+                    onSelectPlayer
+                      ? () => onSelectPlayer({name: r.player, teamName: 'الأهلي', photoUrl: r.photoUrl})
+                      : undefined
+                  }
                 />
               );
             })
@@ -1488,6 +1500,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   valueLabel={`${fmt(r.value)}′`}
                   pct={Math.round((r.value / max) * 100)}
                   colorCls="bg-[#0F7A4D]"
+                  onClick={
+                    onSelectPlayer
+                      ? () => onSelectPlayer({name: r.player, teamName: 'الأهلي', photoUrl: r.photoUrl})
+                      : undefined
+                  }
                 />
               );
             })
@@ -1567,27 +1584,44 @@ const LeaderBarRow: React.FC<{
   valueLabel: string;
   pct: number;
   colorCls: string;
-}> = ({name, photoUrl, valueLabel, pct, colorCls}) => (
-  <div className="flex items-center gap-2.5">
-    <div className="w-8 h-8 rounded-full overflow-hidden bg-[#EFEFF4] dark:bg-white/[0.08] shrink-0">
-      <SafeImage
-        src={photoUrl}
-        alt={name}
-        className="w-full h-full object-cover object-top"
-      />
-    </div>
-    <div className="flex-1 min-w-0 space-y-1">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-[#141418] dark:text-white truncate">
-          {name}
-        </span>
-        <span className="text-xs font-extrabold text-[#141418] dark:text-white tabular-nums shrink-0">
-          {valueLabel}
-        </span>
+  onClick?: () => void;
+}> = ({name, photoUrl, valueLabel, pct, colorCls, onClick}) => {
+  const inner = (
+    <>
+      <div className="w-8 h-8 rounded-full overflow-hidden bg-[#EFEFF4] dark:bg-white/[0.08] shrink-0">
+        <SafeImage
+          src={photoUrl}
+          alt={name}
+          className="w-full h-full object-cover object-top"
+        />
       </div>
-      <div className="h-1.5 rounded-full bg-[#EFEFF4] dark:bg-white/[0.08] overflow-hidden">
-        <div className={`h-full rounded-full ${colorCls}`} style={{width: `${Math.max(8, pct)}%`}} />
+      <div className="flex-1 min-w-0 space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-[#141418] dark:text-white truncate">
+            {name}
+          </span>
+          <span className="text-xs font-extrabold text-[#141418] dark:text-white tabular-nums shrink-0">
+            {valueLabel}
+          </span>
+        </div>
+        <div className="h-1.5 rounded-full bg-[#EFEFF4] dark:bg-white/[0.08] overflow-hidden">
+          <div className={`h-full rounded-full ${colorCls}`} style={{width: `${Math.max(8, pct)}%`}} />
+        </div>
       </div>
-    </div>
-  </div>
-);
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="w-full flex items-center gap-2.5 text-start rounded-xl -mx-1.5 px-1.5 py-1 hover:bg-[#F5F5F9] dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
+      >
+        {inner}
+      </button>
+    );
+  }
+
+  return <div className="flex items-center gap-2.5">{inner}</div>;
+};

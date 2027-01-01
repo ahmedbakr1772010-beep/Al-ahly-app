@@ -46,12 +46,14 @@ export function resolveTeamInfo(
   const name = rawName.trim();
   const normalized = name.toLowerCase();
   const cleanLogo =
-    logoUrl && /^https?:\/\//i.test(logoUrl.trim()) ? logoUrl.trim() : undefined;
+    logoUrl && (logoUrl.trim().startsWith('/') || /^https?:\/\//i.test(logoUrl.trim()))
+      ? logoUrl.trim()
+      : undefined;
 
   if (isAhlyHint || (/الأهلي|الاهلي/.test(name) && !/البنك/.test(name))) {
     return {
       ...TEAMS.ahly,
-      logoUrl: cleanLogo || TEAMS.ahly.logoUrl,
+      logoUrl: cleanLogo || '/icons/ahly-crest.png?v=6',
     };
   }
 
@@ -287,53 +289,71 @@ export function mapClubLiveResponse(raw: RawClubLiveApiResponse): MappedClubLive
     form: normalizeForm(r.form),
   }));
 
-  const upcoming: MatchItem[] = (raw.upcomingMatches ?? []).map((m, i) => ({
-    id: m.id || `live-up-${i}`,
-    filgoalId: m.filgoalId,
-    status: 'upcoming',
-    competition: normalizeCompetition(m.competition),
-    round: m.round || 'مباراة قادمة',
-    dateLabel: m.dateLabel || 'قريباً',
-    timeLabel: m.timeLabel || 'يُحدد لاحقاً',
-    isoDate: m.isoDate || '',
-    stadium: m.stadium || 'يُحدد لاحقاً',
-    channel: m.channel || 'ON Time Sports',
-    referee: m.referee,
-    homeCoach: m.homeCoach,
-    awayCoach: m.awayCoach,
-    homeTeam: resolveTeamInfo(m.homeTeam?.name || 'الأهلي', m.homeTeam?.isAhly, m.homeTeam?.logoUrl),
-    awayTeam: resolveTeamInfo(m.awayTeam?.name || 'المنافس', m.awayTeam?.isAhly, m.awayTeam?.logoUrl),
-    summary: m.summary,
-  }));
+  const upcoming: MatchItem[] = (raw.upcomingMatches ?? [])
+    .map((m, i) => ({
+      id: m.id || `live-up-${i}`,
+      filgoalId: m.filgoalId,
+      status: 'upcoming' as const,
+      competition: normalizeCompetition(m.competition),
+      round: m.round || 'مباراة قادمة',
+      dateLabel: m.dateLabel || 'قريباً',
+      timeLabel: m.timeLabel || 'يُحدد لاحقاً',
+      isoDate: m.isoDate || '',
+      stadium: m.stadium || 'يُحدد لاحقاً',
+      channel: m.channel || 'ON Time Sports',
+      referee: m.referee,
+      homeCoach: m.homeCoach,
+      awayCoach: m.awayCoach,
+      homeTeam: resolveTeamInfo(m.homeTeam?.name || 'الأهلي', m.homeTeam?.isAhly, m.homeTeam?.logoUrl),
+      awayTeam: resolveTeamInfo(m.awayTeam?.name || 'المنافس', m.awayTeam?.isAhly, m.awayTeam?.logoUrl),
+      summary: m.summary,
+    }))
+    .sort((a, b) => {
+      const ra = a.isoDate ? new Date(a.isoDate).getTime() : NaN;
+      const rb = b.isoDate ? new Date(b.isoDate).getTime() : NaN;
+      const ta = Number.isFinite(ra) ? ra : Number.MAX_SAFE_INTEGER;
+      const tb = Number.isFinite(rb) ? rb : Number.MAX_SAFE_INTEGER;
+      return ta - tb;
+    });
 
-  const finished: MatchItem[] = (raw.finishedMatches ?? []).map((m, i) => ({
-    id: m.id || `live-fin-${i}`,
-    filgoalId: m.filgoalId,
-    status: 'finished',
-    competition: normalizeCompetition(m.competition),
-    round: m.round || 'مباراة منتهية',
-    dateLabel: m.dateLabel || 'منتهية',
-    timeLabel: 'انتهت',
-    isoDate: m.isoDate || '',
-    stadium: m.stadium || '—',
-    channel: m.channel || 'ON Time Sports',
-    referee: m.referee,
-    homeCoach: m.homeCoach,
-    awayCoach: m.awayCoach,
-    homeTeam: resolveTeamInfo(m.homeTeam?.name || 'الأهلي', m.homeTeam?.isAhly, m.homeTeam?.logoUrl),
-    awayTeam: resolveTeamInfo(m.awayTeam?.name || 'المنافس', m.awayTeam?.isAhly, m.awayTeam?.logoUrl),
-    homeScore: Number(m.homeScore ?? 0),
-    awayScore: Number(m.awayScore ?? 0),
-    summary: m.summary,
-    events: Array.isArray(m.scorers)
-      ? m.scorers.map((s) => ({
-          minute: Number(s.minute) || 0,
-          type: 'goal' as const,
-          teamSide: s.teamSide === 'away' ? 'away' : 'home',
-          player: s.player,
-        }))
-      : undefined,
-  }));
+  const finished: MatchItem[] = (raw.finishedMatches ?? [])
+    .map(
+      (m, i): MatchItem => ({
+        id: m.id || `live-fin-${i}`,
+        filgoalId: m.filgoalId,
+        status: 'finished',
+        competition: normalizeCompetition(m.competition),
+        round: m.round || 'مباراة منتهية',
+        dateLabel: m.dateLabel || 'منتهية',
+        timeLabel: 'انتهت',
+        isoDate: m.isoDate || '',
+        stadium: m.stadium || '—',
+        channel: m.channel || 'ON Time Sports',
+        referee: m.referee,
+        homeCoach: m.homeCoach,
+        awayCoach: m.awayCoach,
+        homeTeam: resolveTeamInfo(m.homeTeam?.name || 'الأهلي', m.homeTeam?.isAhly, m.homeTeam?.logoUrl),
+        awayTeam: resolveTeamInfo(m.awayTeam?.name || 'المنافس', m.awayTeam?.isAhly, m.awayTeam?.logoUrl),
+        homeScore: Number(m.homeScore ?? 0),
+        awayScore: Number(m.awayScore ?? 0),
+        summary: m.summary,
+        events: Array.isArray(m.scorers)
+          ? m.scorers.map((s) => ({
+              minute: Number(s.minute) || 0,
+              type: 'goal' as const,
+              teamSide: s.teamSide === 'away' ? ('away' as const) : ('home' as const),
+              player: s.player,
+            }))
+          : undefined,
+      })
+    )
+    .sort((a, b) => {
+      const ra = a.isoDate ? new Date(a.isoDate).getTime() : NaN;
+      const rb = b.isoDate ? new Date(b.isoDate).getTime() : NaN;
+      const ta = Number.isFinite(ra) ? ra : 0;
+      const tb = Number.isFinite(rb) ? rb : 0;
+      return tb - ta;
+    });
 
   const africaGroups: StandingGroup[] = (raw.africaGroups ?? []).map((g) => ({
     name: g.name,

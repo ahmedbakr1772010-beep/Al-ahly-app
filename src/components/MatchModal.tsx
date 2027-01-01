@@ -22,11 +22,15 @@ import {
   MatchEventType,
   MatchItem,
   NumeralSystem,
+  PlayerSeasonProfile,
+  ScorerRow,
 } from '../types';
 import {formatNum, formatTextDigits, getCountdownParts} from '../utils/format';
 import {STRINGS} from '../utils/i18n';
 import {MatchDetailApiResponse} from '../utils/liveData';
+import {resolvePlayerProfile} from '../data/playerProfiles';
 import {ClubBadge} from './ClubBadge';
+import {PlayerModal} from './PlayerModal';
 
 export type MatchModalTab = 'details' | 'events' | 'lineup' | 'stats';
 
@@ -126,6 +130,7 @@ interface MatchModalProps {
   language: AppLanguage;
   nowMs: number;
   refreshSignal?: number;
+  scorers?: ScorerRow[];
   onClose: () => void;
 }
 
@@ -315,17 +320,23 @@ const PitchPlayerNode: React.FC<{
   player: LineupPlayer;
   numerals: NumeralSystem;
   isAhly?: boolean;
-}> = ({player, numerals, isAhly}) => {
+  onSelectPlayer?: (p: LineupPlayer) => void;
+}> = ({player, numerals, isAhly, onSelectPlayer}) => {
   const [imgFailed, setImgFailed] = useState(false);
   return (
-    <div className="flex flex-col items-center gap-1 min-w-0 max-w-[92px]">
-      <div className="relative inline-flex items-center justify-center">
+    <button
+      type="button"
+      onClick={() => onSelectPlayer?.(player)}
+      className="flex flex-col items-center gap-1 min-w-0 max-w-[92px] cursor-pointer group focus:outline-none"
+      title={player.name}
+    >
+      <div className="relative inline-flex items-center justify-center transition-transform duration-200 group-hover:scale-110 group-active:scale-95">
         {/* Player Circle with Photo */}
         <div
-          className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden border-2 shadow-lg flex items-center justify-center shrink-0 ${
+          className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden border-2 shadow-lg flex items-center justify-center shrink-0 transition-colors ${
             isAhly
-              ? 'border-white bg-[#7D0B14]'
-              : 'border-white/90 bg-[#1B2230]'
+              ? 'border-white group-hover:border-amber-300 bg-[#7D0B14]'
+              : 'border-white/90 group-hover:border-amber-300 bg-[#1B2230]'
           }`}
         >
           {player.photoUrl && !imgFailed ? (
@@ -364,10 +375,10 @@ const PitchPlayerNode: React.FC<{
       </div>
 
       {/* Player Name Underneath */}
-      <span className="px-1.5 py-0.5 rounded bg-black/65 backdrop-blur-[2px] text-white text-[10px] sm:text-[11px] font-bold leading-tight text-center truncate max-w-[86px] shadow-xs">
+      <span className="px-1.5 py-0.5 rounded bg-black/65 backdrop-blur-[2px] text-white text-[10px] sm:text-[11px] font-bold leading-tight text-center truncate max-w-[86px] shadow-xs group-hover:bg-[#C1121F] transition-colors">
         {getShortPlayerName(player.name)}
       </span>
-    </div>
+    </button>
   );
 };
 
@@ -378,7 +389,8 @@ const FootballPitch: React.FC<{
   badgeText: string;
   numerals: NumeralSystem;
   isAhly?: boolean;
-}> = ({teamName, players, formation, badgeText, numerals, isAhly}) => {
+  onSelectPlayer?: (p: LineupPlayer) => void;
+}> = ({teamName, players, formation, badgeText, numerals, isAhly, onSelectPlayer}) => {
   const rows = buildFormationRows(players, formation);
 
   return (
@@ -397,7 +409,12 @@ const FootballPitch: React.FC<{
             </span>
           )}
         </div>
-        <span className="text-[11px] font-semibold text-[#C1121F]">{badgeText}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium hidden sm:inline">
+            اضغط على أي لاعب لعرض أرقامه
+          </span>
+          <span className="text-[11px] font-semibold text-[#C1121F]">{badgeText}</span>
+        </div>
       </div>
 
       {/* Green Soccer Pitch Container */}
@@ -425,12 +442,14 @@ const FootballPitch: React.FC<{
         <div className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 w-[56%] h-16 border-x-2 border-t-2 border-white/40 rounded-t-sm" />
         <div className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 w-[28%] h-7 border-x-2 border-t-2 border-white/40 rounded-t-xs" />
 
-        {/* Player Rows (Attack -> Midfield lines -> Defense -> GK) */}
+        {/* Player Rows (Attack -> Midfield lines -> Defense -> GK).
+            FilGoal/YS list each line RIGHT -> LEFT (e.g. RB, RCB, LCB, LB and RW, CAM, LW).
+            Inside dir="ltr", flex-row-reverse puts index 0 on the RIGHT and last index on the LEFT. */}
         <div className="relative z-10 flex-1 flex flex-col justify-between gap-3.5 py-1">
           {rows.map((row, rowIdx) => (
             <div
               key={rowIdx}
-              className="flex items-center justify-around gap-1.5 sm:gap-3"
+              className="flex flex-row-reverse items-center justify-around gap-1.5 sm:gap-3"
             >
               {row.map((player, pIdx) => (
                 <PitchPlayerNode
@@ -438,6 +457,7 @@ const FootballPitch: React.FC<{
                   player={player}
                   numerals={numerals}
                   isAhly={isAhly}
+                  onSelectPlayer={onSelectPlayer}
                 />
               ))}
             </div>
@@ -453,7 +473,8 @@ const BenchList: React.FC<{
   players: LineupPlayer[];
   numerals: NumeralSystem;
   language: AppLanguage;
-}> = ({teamName, players, numerals, language}) => {
+  onSelectPlayer?: (p: LineupPlayer) => void;
+}> = ({teamName, players, numerals, language, onSelectPlayer}) => {
   if (players.length === 0) return null;
   const isAr = language === 'ar';
   const sorted = [...players].sort((a, b) => {
@@ -484,9 +505,11 @@ const BenchList: React.FC<{
                 : `${p.subInMinute}'`
               : '';
           return (
-            <div
+            <button
+              type="button"
+              onClick={() => onSelectPlayer?.(p)}
               key={`${p.name}-${idx}`}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 border ${
+              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 border text-start cursor-pointer hover:border-[#C1121F]/50 hover:shadow-sm transition-all ${
                 entered
                   ? 'bg-emerald-500/[0.07] dark:bg-emerald-500/[0.1] border-emerald-500/30'
                   : 'bg-white dark:bg-[#17171C] border-[#ECECF2] dark:border-white/[0.06]'
@@ -504,25 +527,21 @@ const BenchList: React.FC<{
                   <span className="font-semibold text-xs sm:text-sm text-[#141418] dark:text-white truncate">
                     {p.name}
                   </span>
+                  {entered && (
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0 tabular-nums">
+                      <ArrowUp className="w-3.5 h-3.5 shrink-0" strokeWidth={2.75} />
+                      {minStr && <span>{formatTextDigits(minStr, numerals)}</span>}
+                    </span>
+                  )}
                 </div>
 
                 {entered ? (
-                  <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5 flex-wrap">
-                    <ArrowUp className="w-3 h-3 shrink-0" strokeWidth={2.5} />
-                    <span>
-                      {isAr
-                        ? p.replacedPlayer
-                          ? minStr
-                            ? `نزل (${formatTextDigits(minStr, numerals)}) مكان ${p.replacedPlayer}`
-                            : `نزل مكان ${p.replacedPlayer}`
-                          : `نزل في الدقيقة ${formatTextDigits(minStr, numerals)}`
-                        : p.replacedPlayer
-                          ? minStr
-                            ? `Subbed on (${formatTextDigits(minStr, numerals)}) for ${p.replacedPlayer}`
-                            : `Subbed on for ${p.replacedPlayer}`
-                          : `Subbed on (${formatTextDigits(minStr, numerals)})`}
-                    </span>
-                  </div>
+                  p.replacedPlayer ? (
+                    <div className="flex items-center gap-1 text-[11px] font-semibold text-[#C1121F] dark:text-[#FF7A85] mt-0.5">
+                      <ArrowDown className="w-3.5 h-3.5 shrink-0" strokeWidth={2.75} />
+                      <span className="truncate">{p.replacedPlayer}</span>
+                    </div>
+                  ) : null
                 ) : (
                   p.position && (
                     <div className="text-[11px] text-[#707080] dark:text-[#9E9EAE] mt-0.5">
@@ -541,7 +560,7 @@ const BenchList: React.FC<{
                   {formatNum(p.rating.toFixed(1), numerals)}
                 </span>
               )}
-            </div>
+            </button>
           );
         })}
       </div>
@@ -556,6 +575,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
   language,
   nowMs,
   refreshSignal = 0,
+  scorers,
   onClose,
 }) => {
   const t = STRINGS[language];
@@ -565,6 +585,27 @@ export const MatchModal: React.FC<MatchModalProps> = ({
   const [detail, setDetail] = useState<MatchDetailApiResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [playHighlightVideo, setPlayHighlightVideo] = useState(false);
+  const [selectedPlayerProfile, setSelectedPlayerProfile] = useState<PlayerSeasonProfile | null>(null);
+
+  const handleOpenPlayer = (
+    p: LineupPlayer | {name: string; photoUrl?: string},
+    teamOverride?: string
+  ) => {
+    if (!p.name) return;
+    const tName = teamOverride || match?.homeTeam?.name || 'الأهلي';
+    const profile = resolvePlayerProfile(
+      {
+        name: p.name,
+        teamName: tName,
+        position: (p as LineupPlayer).position,
+        number: (p as LineupPlayer).number,
+        photoUrl: p.photoUrl,
+        rating: (p as LineupPlayer).rating,
+      },
+      scorers
+    );
+    setSelectedPlayerProfile(profile);
+  };
 
   useEffect(() => {
     setTab(initialTab);
@@ -924,17 +965,25 @@ export const MatchModal: React.FC<MatchModalProps> = ({
                           {ev.type === 'sub' ? (
                             <div className="space-y-0.5">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenPlayer({name: ev.player}, teamName)}
+                                  className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold cursor-pointer hover:underline text-start"
+                                  title={language === 'ar' ? 'عرض أرقام اللاعب' : 'View player stats'}
+                                >
                                   <ArrowUp className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
                                   <span>{ev.player}</span>
-                                </span>
+                                </button>
                                 {ev.playerOut && (
-                                  <span className="inline-flex items-center gap-1 text-xs text-[#C1121F] dark:text-[#FF8A93] font-medium">
-                                    <ArrowDown className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
-                                    <span>
-                                      {language === 'ar' ? `مكان ${ev.playerOut}` : `for ${ev.playerOut}`}
-                                    </span>
-                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenPlayer({name: ev.playerOut!}, teamName)}
+                                    className="inline-flex items-center gap-1 text-xs text-[#C1121F] dark:text-[#FF8A93] font-medium cursor-pointer hover:underline text-start"
+                                    title={language === 'ar' ? 'عرض أرقام اللاعب' : 'View player stats'}
+                                  >
+                                    <ArrowDown className="w-3.5 h-3.5 shrink-0" strokeWidth={2.75} />
+                                    <span>{ev.playerOut}</span>
+                                  </button>
                                 )}
                               </div>
                               <div className="text-xs text-[#6B6B7A] dark:text-[#9898A8]">
@@ -945,9 +994,14 @@ export const MatchModal: React.FC<MatchModalProps> = ({
                           ) : (
                             <>
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-semibold text-[#141418] dark:text-[#F2F2F6]">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenPlayer({name: ev.player, photoUrl: ev.playerPhoto}, teamName)}
+                                  className="font-semibold text-[#141418] dark:text-[#F2F2F6] cursor-pointer hover:text-[#C1121F] transition-colors text-start"
+                                  title={language === 'ar' ? 'عرض أرقام اللاعب' : 'View player stats'}
+                                >
                                   {ev.player}
-                                </span>
+                                </button>
                               </div>
                               <div className="text-xs text-[#6B6B7A] dark:text-[#9898A8] mt-0.5">
                                 {teamName}
@@ -1088,6 +1142,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
                         badgeText={lineupStatus === 'official' ? t.officialLineup : t.expectedLineup}
                         numerals={numerals}
                         isAhly={match.homeTeam.isAhly}
+                        onSelectPlayer={(p) => handleOpenPlayer(p, match.homeTeam.name)}
                       />
                     ) : (
                       <div className="rounded-xl bg-[#FAFAFC] dark:bg-white/[0.03] border border-[#ECECF0] dark:border-white/[0.08] p-5 text-center text-xs md:text-sm text-[#646473] dark:text-[#9E9EAE]">
@@ -1101,6 +1156,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
                       players={homeBenchPlayers}
                       numerals={numerals}
                       language={language}
+                      onSelectPlayer={(p) => handleOpenPlayer(p, match.homeTeam.name)}
                     />
                   </div>
 
@@ -1113,6 +1169,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
                         badgeText={lineupStatus === 'official' ? t.officialLineup : t.expectedLineup}
                         numerals={numerals}
                         isAhly={match.awayTeam.isAhly}
+                        onSelectPlayer={(p) => handleOpenPlayer(p, match.awayTeam.name)}
                       />
                     ) : (
                       <div className="rounded-xl bg-[#FAFAFC] dark:bg-white/[0.03] border border-[#ECECF0] dark:border-white/[0.08] p-5 text-center text-xs md:text-sm text-[#646473] dark:text-[#9E9EAE]">
@@ -1126,6 +1183,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
                       players={awayBenchPlayers}
                       numerals={numerals}
                       language={language}
+                      onSelectPlayer={(p) => handleOpenPlayer(p, match.awayTeam.name)}
                     />
                   </div>
                 </div>
@@ -1190,6 +1248,14 @@ export const MatchModal: React.FC<MatchModalProps> = ({
           </div>
         )}
       </section>
+
+      {/* Season Player Details Modal */}
+      <PlayerModal
+        player={selectedPlayerProfile}
+        onClose={() => setSelectedPlayerProfile(null)}
+        language={language}
+        numerals={numerals}
+      />
     </div>
   );
 };

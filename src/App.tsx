@@ -18,11 +18,6 @@ import {
 } from 'lucide-react';
 import {
   CLUB_STORIES,
-  MATCHES_DATA,
-  NEWS_DATA,
-  STANDINGS_AFRICA,
-  STANDINGS_LEAGUE,
-  TOP_SCORERS,
   TROPHIES_DATA,
 } from './data/clubData';
 import {
@@ -34,6 +29,7 @@ import {
   MoreSection,
   NavTab,
   NewsArticle,
+  PlayerSeasonProfile,
   ScorerRow,
   StandingGroup,
   StandingRow,
@@ -56,12 +52,33 @@ import {MoreView} from './components/MoreView';
 import {AnalyticsView} from './components/AnalyticsView';
 import {ArticleModal} from './components/ArticleModal';
 import {MatchModal, MatchModalTab} from './components/MatchModal';
+import {PlayerModal} from './components/PlayerModal';
+import {resolvePlayerProfile} from './data/playerProfiles';
 
 const STORAGE_KEYS = {
   settings: 'ahly_portal_settings_v2',
   savedNews: 'ahly_portal_saved_news_v1',
   savedStories: 'ahly_portal_saved_stories_v1',
+  liveNewsCache: 'ahly_live_news_cache_v1',
+  liveClubCache: 'ahly_live_club_cache_v2',
 };
+
+interface CachedNewsSnapshot {
+  articles: NewsArticle[];
+  updatedAt: string | null;
+}
+
+interface CachedClubSnapshot {
+  standings: StandingRow[];
+  africaStandings: StandingRow[];
+  africaGroups: StandingGroup[];
+  matches: MatchItem[];
+  topScorers: ScorerRow[];
+  teamLeaders?: TeamLeaders;
+  advancedStats?: AdvancedTeamStats;
+  leagueRoundLabel: string;
+  africaGroupLabel: string;
+}
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -79,7 +96,44 @@ function getDayOfYear(date: Date): number {
   return Math.floor(diff / (1000 * 60 * 60 * 24));
 }
 
-const AHLY_CREST_ICON = '/icons/icon-192.png';
+const AHLY_CREST_ICON = '/icons/ahly-crest.png?v=6';
+const AHLY_BADGE_ICON = '/icons/ahly-crest.png?v=6';
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; i++) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function uint8ArrayToBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function getActiveSwRegistration(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null;
+  try {
+    let existing = await navigator.serviceWorker.getRegistration('/');
+    if (!existing) {
+      existing = await navigator.serviceWorker.register('/sw.js', {scope: '/'});
+    }
+    const readyPromise = navigator.serviceWorker.ready;
+    const timeoutPromise = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 8000));
+    const ready = (await Promise.race([readyPromise, timeoutPromise])) as ServiceWorkerRegistration | null;
+    return ready ?? existing ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function normalizeArabicName(name: string): string {
   return name
@@ -175,32 +229,69 @@ export default function App() {
     loadJson<string[]>(STORAGE_KEYS.savedStories, [])
   );
 
-  const [liveNews, setLiveNews] = useState<NewsArticle[]>([]);
-  const [newsUpdatedAt, setNewsUpdatedAt] = useState<string | null>(null);
-  const [newsLoading, setNewsLoading] = useState(false);
+  const initialNewsCache = useMemo(
+    () => loadJson<CachedNewsSnapshot | null>(STORAGE_KEYS.liveNewsCache, null),
+    []
+  );
+  const initialClubCache = useMemo(
+    () => loadJson<CachedClubSnapshot | null>(STORAGE_KEYS.liveClubCache, null),
+    []
+  );
+
+  const [liveNews, setLiveNews] = useState<NewsArticle[]>(() => initialNewsCache?.articles ?? []);
+  const [newsUpdatedAt, setNewsUpdatedAt] = useState<string | null>(
+    () => initialNewsCache?.updatedAt ?? null
+  );
+  const [newsLoading, setNewsLoading] = useState(() => !(initialNewsCache?.articles?.length));
   const [newsError, setNewsError] = useState<string | null>(null);
 
-  const [liveStandings, setLiveStandings] = useState<StandingRow[]>([]);
-  const [liveAfricaStandings, setLiveAfricaStandings] = useState<StandingRow[]>([]);
-  const [liveAfricaGroups, setLiveAfricaGroups] = useState<StandingGroup[]>([]);
-  const [liveMatches, setLiveMatches] = useState<MatchItem[]>([]);
-  const [liveScorers, setLiveScorers] = useState<ScorerRow[]>([]);
-  const [liveTeamLeaders, setLiveTeamLeaders] = useState<TeamLeaders | undefined>(undefined);
-  const [liveAdvancedStats, setLiveAdvancedStats] = useState<AdvancedTeamStats | undefined>(undefined);
-  const [leagueRoundLabel, setLeagueRoundLabel] = useState('جاري جلب أحدث جولة...');
-  const [africaGroupLabel, setAfricaGroupLabel] = useState('كأس الكونفدرالية');
-  const [clubLoading, setClubLoading] = useState(false);
+  const [liveStandings, setLiveStandings] = useState<StandingRow[]>(
+    () => initialClubCache?.standings ?? []
+  );
+  const [liveAfricaStandings, setLiveAfricaStandings] = useState<StandingRow[]>(
+    () => initialClubCache?.africaStandings ?? []
+  );
+  const [liveAfricaGroups, setLiveAfricaGroups] = useState<StandingGroup[]>(
+    () => initialClubCache?.africaGroups ?? []
+  );
+  const [liveMatches, setLiveMatches] = useState<MatchItem[]>(
+    () => initialClubCache?.matches ?? []
+  );
+  const [liveScorers, setLiveScorers] = useState<ScorerRow[]>(
+    () => initialClubCache?.topScorers ?? []
+  );
+  const [liveTeamLeaders, setLiveTeamLeaders] = useState<TeamLeaders | undefined>(
+    () => initialClubCache?.teamLeaders
+  );
+  const [liveAdvancedStats, setLiveAdvancedStats] = useState<AdvancedTeamStats | undefined>(
+    () => initialClubCache?.advancedStats
+  );
+  const [leagueRoundLabel, setLeagueRoundLabel] = useState(
+    () => initialClubCache?.leagueRoundLabel ?? 'جاري جلب أحدث جولة...'
+  );
+  const [africaGroupLabel, setAfricaGroupLabel] = useState(
+    () => initialClubCache?.africaGroupLabel ?? 'كأس الكونفدرالية'
+  );
+  const [clubLoading, setClubLoading] = useState(() => !(initialClubCache?.matches?.length));
   const [clubError, setClubError] = useState<string | null>(null);
+  const [bootDataReady, setBootDataReady] = useState(
+    () => Boolean(initialClubCache?.matches?.length && initialNewsCache?.articles?.length)
+  );
 
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null);
   const [selectedStory, setSelectedStory] = useState<ClubStory | null>(null);
   const [selectedMatch, setSelectedMatch] = useState<MatchItem | null>(null);
   const [matchModalTab, setMatchModalTab] = useState<MatchModalTab>('details');
+  const [selectedPlayerProfile, setSelectedPlayerProfile] = useState<PlayerSeasonProfile | null>(null);
 
   const [alertBanner, setAlertBanner] = useState<MatchAlertBanner | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
   >(() => (typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'));
+  const [notificationStatus, setNotificationStatus] = useState<{
+    tone: 'ok' | 'warn' | 'error';
+    message: string;
+  } | null>(null);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [matchRefreshSignal, setMatchRefreshSignal] = useState(0);
@@ -208,7 +299,9 @@ export default function App() {
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const touchStartYRef = useRef<number | null>(null);
   const pullDistanceRef = useRef(0);
+  const rootContainerRef = useRef<HTMLDivElement | null>(null);
   const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
+  const pushEndpointRef = useRef<string | null>(null);
   const pendingDeepLinkRef = useRef<{matchId: string; tab: MatchModalTab} | null>(null);
   const seenEventsRef = useRef<Record<string, Set<string>>>({});
   const seenScoreRef = useRef<Record<string, string>>({});
@@ -223,9 +316,15 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Sync dark mode, lang & dir
+  // Sync dark mode, lang, dir, theme-color & document background
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', settings.theme === 'dark');
+    const isDark = settings.theme === 'dark';
+    const bg = isDark ? '#0D0D10' : '#FFFFFF';
+    const barBg = isDark ? '#121216' : '#FFFFFF';
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.style.backgroundColor = bg;
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute('content', barBg);
     document.documentElement.lang = settings.language;
     document.documentElement.dir = settings.language === 'ar' ? 'rtl' : 'ltr';
     try {
@@ -234,6 +333,20 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [settings]);
+
+  // Dismiss boot splash quickly on mount without blocking up to 3.5s on network feeds
+  useEffect(() => {
+    const splash = document.getElementById('boot-splash');
+    if (!splash) return;
+    const hideSplash = () => {
+      splash.classList.add('boot-splash-hide');
+      window.setTimeout(() => {
+        splash.remove();
+      }, 220);
+    };
+    const timer = window.setTimeout(hideSplash, bootDataReady ? 40 : 180);
+    return () => window.clearTimeout(timer);
+  }, [bootDataReady]);
 
   useEffect(() => {
     try {
@@ -251,15 +364,26 @@ export default function App() {
     }
   }, [savedStoryIds]);
 
-  const activeNews = liveNews.length > 0 ? liveNews : NEWS_DATA;
-  const activeStandings = liveStandings.length > 0 ? liveStandings : STANDINGS_LEAGUE;
-  const activeAfricaStandings =
-    liveAfricaStandings.length > 0 ? liveAfricaStandings : STANDINGS_AFRICA;
-  const activeMatches = useMemo(
-    () => (liveMatches.length > 0 ? liveMatches : MATCHES_DATA),
-    [liveMatches]
+  const activeNews = liveNews;
+  const activeStandings = liveStandings;
+  const activeAfricaStandings = liveAfricaStandings;
+  const activeMatches = liveMatches;
+  const activeScorers = liveScorers;
+
+  const handleOpenPlayer = useCallback(
+    (player: {
+      name: string;
+      teamName?: string;
+      photoUrl?: string;
+      position?: string;
+      number?: number;
+      rating?: number;
+    }) => {
+      if (!player.name) return;
+      setSelectedPlayerProfile(resolvePlayerProfile(player, activeScorers));
+    },
+    [activeScorers]
   );
-  const activeScorers = liveScorers.length > 0 ? liveScorers : TOP_SCORERS;
 
   const openMatchOnTab = useCallback(
     (matchId: string, tab: MatchModalTab = 'events') => {
@@ -301,32 +425,70 @@ export default function App() {
     if (paramArticleId) {
       pendingArticleIdRef.current = paramArticleId;
     } else if (paramMatchId) {
+      const validTab: MatchModalTab =
+        paramTab === 'details' || paramTab === 'events' || paramTab === 'lineup' || paramTab === 'stats'
+          ? paramTab
+          : 'events';
       pendingDeepLinkRef.current = {
         matchId: paramMatchId,
-        tab: paramTab === 'events' || paramTab === 'lineup' || paramTab === 'stats' ? paramTab : 'events',
+        tab: validTab,
       };
     }
 
     if ('serviceWorker' in navigator) {
+      let hadController = Boolean(navigator.serviceWorker.controller);
+      let reloading = false;
+
+      const checkSwUpdate = () => {
+        swRegRef.current?.update().catch(() => {});
+      };
+
       navigator.serviceWorker
-        .register('/sw.js')
+        .register('/sw.js', {updateViaCache: 'none'})
         .then((reg) => {
           swRegRef.current = reg;
+          reg.update().catch(() => {});
         })
         .catch(() => {
           // Ignore SW registration failure in restricted environments
         });
 
+      const handleControllerChange = () => {
+        if (!hadController) {
+          hadController = true;
+          return;
+        }
+        if (reloading) return;
+        reloading = true;
+        window.location.reload();
+      };
+
+      const handleVisibilityForUpdate = () => {
+        if (document.visibilityState === 'visible') {
+          checkSwUpdate();
+        }
+      };
+
       const handleSwMessage = (event: MessageEvent) => {
         if (event.data?.type === 'OPEN_ARTICLE' && event.data?.articleId) {
           openArticleById(String(event.data.articleId));
         } else if (event.data?.type === 'OPEN_MATCH_EVENTS' && event.data?.matchId) {
-          const requestedTab = event.data?.matchTab === 'lineup' ? 'lineup' : 'events';
+          const rawTab = event.data?.matchTab;
+          const requestedTab: MatchModalTab =
+            rawTab === 'details' || rawTab === 'events' || rawTab === 'lineup' || rawTab === 'stats'
+              ? rawTab
+              : 'events';
           openMatchOnTab(String(event.data.matchId), requestedTab);
         }
       };
       navigator.serviceWorker.addEventListener('message', handleSwMessage);
-      return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+      document.addEventListener('visibilitychange', handleVisibilityForUpdate);
+      return () => {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+        navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+        document.removeEventListener('visibilitychange', handleVisibilityForUpdate);
+      };
     }
     return undefined;
   }, [openMatchOnTab, openArticleById]);
@@ -343,6 +505,9 @@ export default function App() {
       setMatchModalTab(pendingDeepLinkRef.current.tab);
       setSelectedMatch(target);
       pendingDeepLinkRef.current = null;
+      if (typeof window !== 'undefined' && window.location.search) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
     }
   }, [activeMatches]);
 
@@ -353,6 +518,9 @@ export default function App() {
     if (target) {
       setSelectedArticle(target);
       pendingArticleIdRef.current = null;
+      if (typeof window !== 'undefined' && window.location.search) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
     }
   }, [activeNews]);
 
@@ -366,8 +534,17 @@ export default function App() {
         throw new Error(data.error || 'تعذر جلب الأخبار المباشرة الآن.');
       }
       if (Array.isArray(data.articles) && data.articles.length > 0) {
+        const updatedAt = data.updatedAt ?? new Date().toISOString();
         setLiveNews(data.articles);
-        setNewsUpdatedAt(data.updatedAt ?? new Date().toISOString());
+        setNewsUpdatedAt(updatedAt);
+        try {
+          localStorage.setItem(
+            STORAGE_KEYS.liveNewsCache,
+            JSON.stringify({articles: data.articles, updatedAt} satisfies CachedNewsSnapshot)
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'تعذر الاتصال بخادم الأخبار حالياً.';
@@ -390,18 +567,62 @@ export default function App() {
       if (mapped.standings.length > 0) setLiveStandings(mapped.standings);
       if (mapped.africaStandings.length > 0) setLiveAfricaStandings(mapped.africaStandings);
       if (mapped.africaGroups.length > 0) setLiveAfricaGroups(mapped.africaGroups);
-      if (mapped.matches.length > 0) setLiveMatches(mapped.matches);
+
+      let mergedMatches = mapped.matches;
+      if (mapped.matches.length > 0) {
+        setLiveMatches((prev) => {
+          const hasUpcoming = mapped.matches.some((m) => m.status === 'upcoming');
+          if (hasUpcoming) {
+            mergedMatches = mapped.matches;
+            return mapped.matches;
+          }
+          const now = Date.now();
+          const seenKeys = new Set(mapped.matches.map((m) => m.filgoalId || m.id));
+          const preservedUpcoming = prev.filter((m) => {
+            if (m.status !== 'upcoming') return false;
+            if (seenKeys.has(m.filgoalId || m.id)) return false;
+            if (!m.isoDate) return true;
+            const ts = new Date(m.isoDate).getTime();
+            return !Number.isFinite(ts) || ts >= now - 4 * 60 * 60 * 1000;
+          });
+          mergedMatches = [...preservedUpcoming, ...mapped.matches];
+          return mergedMatches;
+        });
+      }
+
       if (mapped.topScorers.length > 0) setLiveScorers(mapped.topScorers);
       if (mapped.teamLeaders) setLiveTeamLeaders(mapped.teamLeaders);
       if (mapped.advancedStats) setLiveAdvancedStats(mapped.advancedStats);
       setLeagueRoundLabel(mapped.leagueRoundLabel);
       setAfricaGroupLabel(mapped.africaGroupLabel);
+      if (mapped.matches.length > 0 || mapped.standings.length > 0) {
+        setBootDataReady(true);
+        try {
+          localStorage.setItem(
+            STORAGE_KEYS.liveClubCache,
+            JSON.stringify({
+              standings: mapped.standings,
+              africaStandings: mapped.africaStandings,
+              africaGroups: mapped.africaGroups,
+              matches: mergedMatches,
+              topScorers: mapped.topScorers,
+              teamLeaders: mapped.teamLeaders,
+              advancedStats: mapped.advancedStats,
+              leagueRoundLabel: mapped.leagueRoundLabel,
+              africaGroupLabel: mapped.africaGroupLabel,
+            } satisfies CachedClubSnapshot)
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'تعذر جلب الترتيب والمباريات حالياً.';
       setClubError(msg);
       setLeagueRoundLabel((prev) =>
-        prev === 'جاري جلب أحدث جولة...' ? 'أحدث بيانات محفوظة' : prev
+        prev === 'جاري جلب أحدث جولة...' ? 'تعذر تحميل الجولة حالياً' : prev
       );
+      setBootDataReady(true);
     } finally {
       setClubLoading(false);
     }
@@ -455,40 +676,308 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [settings.autoRefreshMinutes, fetchLiveNews, fetchLiveClubData]);
 
-  const requestNotificationPermission = async () => {
+  const syncPushSubscription = useCallback(
+    async (
+      prefs: AppSettings['notifications'],
+      language: AppSettings['language'],
+      options?: {silent?: boolean; assumeGranted?: boolean}
+    ): Promise<{endpoint: string | null; error?: string}> => {
+      const isAr = language === 'ar';
+      if (typeof window === 'undefined' || !('Notification' in window)) {
+        return {endpoint: null, error: isAr ? 'المتصفح لا يدعم الإشعارات.' : 'Notifications not supported.'};
+      }
+      if (!('serviceWorker' in navigator)) {
+        return {endpoint: null, error: isAr ? 'الخدمة الخلفية (Service Worker) غير مدعومة هنا.' : 'Service Worker unsupported.'};
+      }
+      if (!('PushManager' in window)) {
+        return {endpoint: null, error: isAr ? 'خدمة إشعارات الخلفية غير مدعومة في هذا المتصفح.' : 'PushManager unsupported.'};
+      }
+
+      let perm: NotificationPermission = options?.assumeGranted ? 'granted' : Notification.permission;
+      if (perm === 'default' && navigator.permissions?.query) {
+        try {
+          const permStatus = await navigator.permissions.query({
+            name: 'notifications' as PermissionName,
+          });
+          if (permStatus.state === 'granted') perm = 'granted';
+          else if (permStatus.state === 'denied') perm = 'denied';
+        } catch {
+          // Ignore browsers that throw on Permissions API notifications query
+        }
+      }
+
+      if (perm !== 'granted') {
+        setNotificationPermission(perm);
+        const msg =
+          perm === 'denied'
+            ? isAr
+              ? 'الإشعارات محظورة من إعدادات المتصفح أو التطبيق في الهاتف.'
+              : 'Notifications are blocked in browser or phone settings.'
+            : isAr
+              ? 'يرجى الضغط على زر تفعيل الإشعارات والموافقة على الإذن أولاً.'
+              : 'Please tap Enable Alerts and allow notifications first.';
+        if (!options?.silent) setNotificationStatus({tone: perm === 'denied' ? 'error' : 'warn', message: msg});
+        return {endpoint: null, error: msg};
+      }
+
+      try {
+        const reg = swRegRef.current ?? (await getActiveSwRegistration());
+        if (!reg || !reg.pushManager) {
+          return {
+            endpoint: null,
+            error: isAr ? 'تعذر تجهيز خدمة الإشعارات في المتصفح.' : 'Service Worker not ready.',
+          };
+        }
+        swRegRef.current = reg;
+
+        const keyRes = await fetch('/api/push/public-key');
+        if (!keyRes.ok) {
+          return {
+            endpoint: null,
+            error: isAr ? `تعذر الاتصال بخدمة الإشعارات (${keyRes.status}).` : `Push server error (${keyRes.status}).`,
+          };
+        }
+        const {publicKey} = (await keyRes.json()) as {publicKey?: string};
+        if (!publicKey) {
+          return {endpoint: null, error: isAr ? 'مفتاح الإشعارات غير متاح على السيرفر.' : 'Missing server push key.'};
+        }
+
+        let subscription = await reg.pushManager.getSubscription();
+        if (subscription) {
+          const currentKeyBuf = subscription.options?.applicationServerKey;
+          if (currentKeyBuf) {
+            const currentKey = uint8ArrayToBase64Url(new Uint8Array(currentKeyBuf));
+            if (currentKey !== publicKey) {
+              await subscription.unsubscribe().catch(() => {});
+              subscription = null;
+            }
+          }
+        }
+
+        if (!subscription) {
+          subscription = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(publicKey),
+          });
+        }
+
+        const subJson = subscription.toJSON();
+        const endpoint = subscription.endpoint;
+        const saveRes = await fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            subscription: subJson,
+            prefs,
+            language,
+          }),
+        });
+        if (!saveRes.ok) {
+          const errText = isAr
+            ? `تعذر تسجيل الجهاز في خدمة الإشعارات (${saveRes.status}).`
+            : `Failed to register device (${saveRes.status}).`;
+          if (!options?.silent) setNotificationStatus({tone: 'error', message: errText});
+          return {endpoint: null, error: errText};
+        }
+        pushEndpointRef.current = endpoint;
+        if (!options?.silent) {
+          setNotificationStatus({
+            tone: 'ok',
+            message: isAr
+              ? 'جهازك مسجّل بنجاح لإشعارات الخلفية حتى والتطبيق مقفول.'
+              : 'Device registered for background notifications.',
+          });
+        }
+        return {endpoint};
+      } catch (err) {
+        const errName = err instanceof Error ? err.name : '';
+        const detail = err instanceof Error ? err.message : '';
+        const isPermissionDenied =
+          errName === 'NotAllowedError' || /denied|permission/i.test(detail);
+        if (isPermissionDenied && typeof window !== 'undefined' && 'Notification' in window) {
+          setNotificationPermission(Notification.permission);
+        }
+        const msg = isPermissionDenied
+          ? isAr
+            ? 'المتصفح منع إشعارات الخلفية؛ تأكد من السماح بالإشعارات لتطبيق الأهلي والمتصفح في إعدادات الهاتف.'
+            : 'Browser blocked background push; enable notifications for the app and browser in phone settings.'
+          : isAr
+            ? `تعذر تفعيل اشتراك الإشعارات${detail ? `: ${detail}` : '.'}`
+            : `Push subscription failed${detail ? `: ${detail}` : '.'}`;
+        if (!options?.silent) setNotificationStatus({tone: 'error', message: msg});
+        return {endpoint: null, error: msg};
+      }
+    },
+    []
+  );
+
+  // Silently sync & self-heal Web Push subscription whenever permission is granted, prefs change, or app returns to foreground
+  useEffect(() => {
+    if (notificationPermission !== 'granted') return;
+
+    const verifyOrResync = async () => {
+      const endpoint = pushEndpointRef.current;
+      if (!endpoint) {
+        await syncPushSubscription(settings.notifications, settings.language, {silent: true});
+        return;
+      }
+      try {
+        const res = await fetch('/api/push/status', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({endpoint}),
+        });
+        if (!res.ok) {
+          await syncPushSubscription(settings.notifications, settings.language, {silent: true});
+          return;
+        }
+        const status = (await res.json()) as {registered?: boolean};
+        if (!status.registered) {
+          await syncPushSubscription(settings.notifications, settings.language, {silent: true});
+        }
+      } catch {
+        // Ignore transient offline error
+      }
+    };
+
+    const endpoint = pushEndpointRef.current;
+    if (endpoint) {
+      void fetch('/api/push/prefs', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          endpoint,
+          prefs: settings.notifications,
+          language: settings.language,
+        }),
+      })
+        .then((res) => {
+          if (res.status === 404) {
+            void syncPushSubscription(settings.notifications, settings.language, {silent: true});
+          }
+        })
+        .catch(() => {});
+    } else {
+      void syncPushSubscription(settings.notifications, settings.language, {silent: true});
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+          setNotificationPermission(Notification.permission);
+        }
+        void verifyOrResync();
+      }
+    };
+    const onOnline = () => {
+      void verifyOrResync();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [notificationPermission, settings.notifications, settings.language, syncPushSubscription]);
+
+  const requestNotificationPermission = async (): Promise<NotificationPermission | 'unsupported'> => {
+    const isAr = settings.language === 'ar';
     if (typeof window === 'undefined' || !('Notification' in window)) {
       setNotificationPermission('unsupported');
-      return;
+      return 'unsupported';
     }
     try {
-      const result = await Notification.requestPermission();
+      const result =
+        Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
       setNotificationPermission(result);
+      if (result === 'granted') {
+        await syncPushSubscription(settings.notifications, settings.language, {assumeGranted: true});
+      } else {
+        setNotificationStatus({
+          tone: result === 'denied' ? 'error' : 'warn',
+          message:
+            result === 'denied'
+              ? isAr
+                ? 'تم رفض الإشعارات من المتصفح. اسمح بالإشعارات للموقع أو التطبيق من إعدادات الهاتف.'
+                : 'Notifications are blocked. Allow them in phone/browser settings.'
+              : isAr
+                ? 'لم يتم السماح بالإشعارات بعد.'
+                : 'Notification permission was not granted.',
+        });
+      }
+      return result;
     } catch {
-      // Ignore
+      return Notification.permission;
     }
   };
 
   const triggerMatchAlert = useCallback(
-    (banner: MatchAlertBanner) => {
+    (banner: MatchAlertBanner, options?: {skipOsNotification?: boolean}) => {
       setAlertBanner(banner);
       window.setTimeout(() => {
         setAlertBanner((curr) => (curr?.id === banner.id ? null : curr));
       }, 8000);
 
-      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      if (
+        !options?.skipOsNotification &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
         const targetTab = banner.targetTab ?? 'events';
-        const bodyParts = [banner.playerName, banner.scoreLabel, banner.body].filter(Boolean);
-        const opts: NotificationOptions = {
-          body: bodyParts.join(' · '),
-          icon: banner.image || AHLY_CREST_ICON,
-          badge: AHLY_CREST_ICON,
+        const isAr = settings.language === 'ar';
+        const actionLabel = banner.articleId
+          ? isAr
+            ? 'قراءة الخبر'
+            : 'Read Article'
+          : targetTab === 'lineup'
+            ? isAr
+              ? 'عرض التشكيل'
+              : 'Open Lineup'
+            : isAr
+              ? 'عرض الأحداث'
+              : 'Open Events';
+        const bodyLines = [banner.playerName, banner.scoreLabel, banner.body].filter(Boolean);
+        const hasDistinctImage =
+          Boolean(banner.image) &&
+          banner.image !== AHLY_CREST_ICON &&
+          !/\/icons\//.test(banner.image || '');
+        const opts: NotificationOptions & {
+          renotify?: boolean;
+          vibrate?: number[];
+          image?: string;
+          actions?: Array<{action: string; title: string}>;
+        } = {
+          body: bodyLines.join('\n'),
+          badge: AHLY_BADGE_ICON,
+          tag: banner.id,
+          renotify: true,
+          vibrate: [150, 80, 150],
+          dir: isAr ? 'rtl' : 'ltr',
+          lang: isAr ? 'ar' : 'en',
           data: banner.articleId
             ? {articleId: banner.articleId}
             : {matchId: banner.matchId, matchTab: targetTab},
         };
-        if (swRegRef.current && 'showNotification' in swRegRef.current) {
-          void swRegRef.current.showNotification(banner.title, opts);
-        } else {
+        opts.icon = hasDistinctImage && banner.isPlayerPhoto ? banner.image : AHLY_CREST_ICON;
+        if (hasDistinctImage && banner.articleId) {
+          opts.image = banner.image;
+        }
+
+        void (async () => {
+          const reg = swRegRef.current ?? (await getActiveSwRegistration());
+          if (reg && 'showNotification' in reg) {
+            swRegRef.current = reg;
+            try {
+              await reg.showNotification(banner.title, {
+                ...opts,
+                actions: [{action: 'open', title: actionLabel}],
+              } as NotificationOptions);
+              return;
+            } catch {
+              // Fall through to constructor fallback for non-mobile browsers
+            }
+          }
           try {
             const n = new Notification(banner.title, opts);
             n.onclick = () => {
@@ -503,10 +992,10 @@ export default function App() {
           } catch {
             // Ignore restricted browser constructor
           }
-        }
+        })();
       }
     },
-    [openMatchOnTab, openArticleById]
+    [openMatchOnTab, openArticleById, settings.language]
   );
 
   // Detect newly arrived live news articles & emit instant notification (seeded silently on first fetch)
@@ -662,11 +1151,29 @@ export default function App() {
 
         if (ev.type === 'goal' && settings.notifications.goals) {
           firedScoring = true;
+          const eventIsAhly =
+            ev.teamSide === 'home'
+              ? Boolean(m.homeTeam.isAhly)
+              : ev.teamSide === 'away'
+                ? Boolean(m.awayTeam.isAhly)
+                : false;
+          const teamLabel =
+            ev.teamSide === 'home'
+              ? m.homeTeam.name
+              : ev.teamSide === 'away'
+                ? m.awayTeam.name
+                : '';
           triggerMatchAlert({
             id: `ev-${keyScope}-${key}`,
             matchId: m.id,
             targetTab: 'events',
-            title: isAr ? `هدف! (${minLabel})` : `GOAL! (${minLabel})`,
+            title: isAr
+              ? eventIsAhly
+                ? `هدف للأهلي! (${minLabel})`
+                : `هدف${teamLabel ? ` · ${teamLabel}` : ''} (${minLabel})`
+              : eventIsAhly
+                ? `GOAL for Al Ahly! (${minLabel})`
+                : `Goal${teamLabel ? ` · ${teamLabel}` : ''} (${minLabel})`,
             playerName: ev.player,
             body: isAr ? 'اضغط لعرض أحداث المباراة' : 'Tap to open match events',
             scoreLabel: scoreDisplay,
@@ -928,10 +1435,9 @@ export default function App() {
                   id: `lineup-${scopeKey}-${Date.now()}`,
                   matchId: m.id,
                   targetTab: 'lineup',
-                  title: isAr ? 'التشكيل الرسمي نزل!' : 'Official Lineup Announced!',
-                  body: isAr
-                    ? `${m.homeTeam.name} ضد ${m.awayTeam.name} · اضغط لعرض الملعب`
-                    : `${m.homeTeam.name} vs ${m.awayTeam.name} · Tap to view XI`,
+                  title: isAr ? 'نزل التشكيل الرسمي!' : 'Official Lineup Announced!',
+                  scoreLabel: `${m.homeTeam.name} × ${m.awayTeam.name}`,
+                  body: isAr ? 'اضغط لعرض التشكيل الرسمي' : 'Tap to view starting XI',
                   image: AHLY_CREST_ICON,
                   timestamp: new Date().toISOString(),
                 });
@@ -989,10 +1495,13 @@ export default function App() {
   const handleTestNotification = async () => {
     const sampleMatch = activeMatches.find((m) => m.status === 'finished') ?? activeMatches[0];
     const isAr = settings.language === 'ar';
-    const scoreLabel =
-      sampleMatch?.status === 'finished'
+    const scoreLabel = sampleMatch
+      ? sampleMatch.status === 'finished'
         ? `${sampleMatch.homeTeam.name} ${sampleMatch.homeScore ?? 0} - ${sampleMatch.awayScore ?? 0} ${sampleMatch.awayTeam.name}`
-        : `${sampleMatch.homeTeam.name} ${t.vs} ${sampleMatch.awayTeam.name}`;
+        : `${sampleMatch.homeTeam.name} ${t.vs} ${sampleMatch.awayTeam.name}`
+      : isAr
+        ? 'الأهلي'
+        : 'Al Ahly';
 
     let scorerName: string | undefined;
     let scorerPhoto: string | undefined;
@@ -1017,16 +1526,18 @@ export default function App() {
 
     // 1. Try real live Yalla Shoot goal event + HD portrait first
     let found = false;
-    try {
-      const ysRes = await fetch(
-        `/api/yallashoot/live?home=${encodeURIComponent(sampleMatch.homeTeam.name)}&away=${encodeURIComponent(sampleMatch.awayTeam.name)}&status=finished`
-      );
-      if (ysRes.ok) {
-        const ys = (await ysRes.json()) as {events?: MatchItem['events']};
-        found = pickGoalEvent(ys.events, existingLineups);
+    if (sampleMatch) {
+      try {
+        const ysRes = await fetch(
+          `/api/yallashoot/live?home=${encodeURIComponent(sampleMatch.homeTeam.name)}&away=${encodeURIComponent(sampleMatch.awayTeam.name)}&status=finished`
+        );
+        if (ysRes.ok) {
+          const ys = (await ysRes.json()) as {events?: MatchItem['events']};
+          found = pickGoalEvent(ys.events, existingLineups);
+        }
+      } catch {
+        // Fall back below
       }
-    } catch {
-      // Fall back below
     }
 
     // 2. Fallback to FilGoal match events
@@ -1057,30 +1568,128 @@ export default function App() {
       }
     }
 
-    triggerMatchAlert({
+    let effectivePermission: NotificationPermission | 'unsupported' =
+      typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported';
+    if (effectivePermission === 'default') {
+      effectivePermission = await requestNotificationPermission();
+    } else {
+      setNotificationPermission(effectivePermission);
+    }
+
+    const title = minuteLabel
+      ? isAr
+        ? `هدف للأهلي! (${minuteLabel})`
+        : `GOAL for Al Ahly! (${minuteLabel})`
+      : isAr
+        ? 'هدف للأهلي!'
+        : 'GOAL for Al Ahly!';
+    const bodyText = isAr ? 'اضغط لعرض أحداث المباراة' : 'Tap to open match events';
+    const bannerPayload: MatchAlertBanner = {
       id: `preview-${Date.now()}`,
-      matchId: sampleMatch.id,
+      matchId: sampleMatch?.id || '',
       targetTab: 'events',
-      title: minuteLabel
-        ? isAr
-          ? `هدف للأهلي! (${minuteLabel})`
-          : `GOAL for Al Ahly! (${minuteLabel})`
-        : isAr
-          ? 'هدف للأهلي!'
-          : 'GOAL for Al Ahly!',
+      title,
       playerName: scorerName,
-      body: isAr ? 'اضغط لعرض أحداث المباراة' : 'Tap to open match events',
+      body:
+        effectivePermission === 'denied'
+          ? isAr
+            ? 'فعّل إذن الإشعارات من إعدادات التليفون عشان توصلك بره التطبيق'
+            : 'Enable notification permission in phone settings to receive alerts'
+          : bodyText,
       scoreLabel,
       image: scorerPhoto || AHLY_CREST_ICON,
       isPlayerPhoto: Boolean(scorerPhoto),
       timestamp: new Date().toISOString(),
-    });
+    };
+
+    if (effectivePermission === 'granted') {
+      const subResult = pushEndpointRef.current
+        ? {endpoint: pushEndpointRef.current}
+        : await syncPushSubscription(settings.notifications, settings.language, {assumeGranted: true});
+      let pushedFromServer = false;
+      let serverError = subResult.error || '';
+      if (subResult.endpoint) {
+        const sendTest = async (endpoint: string) =>
+          fetch('/api/push/test', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              endpoint,
+              title,
+              body: [scorerName, scoreLabel, bodyText].filter(Boolean).join('\n'),
+              icon: scorerPhoto,
+              actionLabel: isAr ? 'عرض الأحداث' : 'Open Events',
+              matchId: sampleMatch?.id || '',
+              matchTab: 'events',
+            }),
+          });
+        try {
+          let pushRes = await sendTest(subResult.endpoint);
+          if (pushRes.status === 404 || pushRes.status === 410) {
+            pushEndpointRef.current = null;
+            const retrySub = await syncPushSubscription(settings.notifications, settings.language, {silent: true});
+            if (retrySub.endpoint) {
+              pushRes = await sendTest(retrySub.endpoint);
+            }
+          }
+          if (pushRes.ok) {
+            pushedFromServer = true;
+            setNotificationStatus({
+              tone: 'ok',
+              message: isAr
+                ? 'تم إرسال إشعار الخلفية من السيرفر لهاتفك بنجاح.'
+                : 'Background push sent from server successfully.',
+            });
+          } else {
+            const errJson = (await pushRes.json().catch(() => ({}))) as {error?: string};
+            serverError = errJson.error || `HTTP ${pushRes.status}`;
+          }
+        } catch (err) {
+          serverError = err instanceof Error ? err.message : 'Network error';
+        }
+      }
+
+      if (!pushedFromServer) {
+        setNotificationStatus({
+          tone: 'warn',
+          message: isAr
+            ? `تعذر الإرسال عبر السيرفر (${serverError || 'غير متصل'}) — تم تجربة إشعار محلي مباشر.`
+            : `Server push failed (${serverError || 'offline'}) — sending local alert.`,
+        });
+      }
+      triggerMatchAlert(bannerPayload, {skipOsNotification: pushedFromServer});
+    } else {
+      setNotificationStatus({
+        tone: effectivePermission === 'denied' ? 'error' : 'warn',
+        message: isAr
+          ? effectivePermission === 'denied'
+            ? 'إذن الإشعارات مرفوض في إعدادات التليفون/المتصفح.'
+            : 'يرجى السماح بالإشعارات أولاً عشان توصلك بره التطبيق.'
+          : effectivePermission === 'denied'
+            ? 'Notifications are blocked in browser/phone settings.'
+            : 'Allow notifications first to receive OS alerts.',
+      });
+      triggerMatchAlert(bannerPayload, {skipOsNotification: true});
+    }
   };
 
-  const nextMatch = useMemo(
-    () => activeMatches.find((m) => m.status === 'upcoming') ?? activeMatches[0],
-    [activeMatches]
-  );
+  const nextMatch = useMemo(() => {
+    const now = Date.now();
+    const upcoming = activeMatches
+      .filter((m) => m.status === 'upcoming')
+      .slice()
+      .sort((a, b) => {
+        const ta = a.isoDate ? new Date(a.isoDate).getTime() : Number.MAX_SAFE_INTEGER;
+        const tb = b.isoDate ? new Date(b.isoDate).getTime() : Number.MAX_SAFE_INTEGER;
+        return ta - tb;
+      });
+    const freshUpcoming = upcoming.find((m) => {
+      if (!m.isoDate) return true;
+      const ts = new Date(m.isoDate).getTime();
+      return !Number.isFinite(ts) || ts >= now - 3 * 60 * 60 * 1000;
+    });
+    return freshUpcoming ?? upcoming[0] ?? activeMatches[0];
+  }, [activeMatches]);
 
   // Daily rotating archive story deterministic by day-of-year
   const dailyStory = useMemo(() => {
@@ -1200,17 +1809,33 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    const el = rootContainerRef.current;
+    if (!el) return;
+    const onNativeTouchMove = (e: TouchEvent) => {
+      if (touchStartYRef.current === null || isPullRefreshing) return;
+      if (window.scrollY > 0) return;
+      const delta = e.touches[0].clientY - touchStartYRef.current;
+      if (delta > 6 && e.cancelable) {
+        e.preventDefault();
+      }
+    };
+    el.addEventListener('touchmove', onNativeTouchMove, {passive: false});
+    return () => el.removeEventListener('touchmove', onNativeTouchMove);
+  }, [isPullRefreshing]);
+
   const currentStoryIndex = selectedStory
     ? CLUB_STORIES.findIndex((s) => s.id === selectedStory.id)
     : -1;
 
   return (
     <div
+      ref={rootContainerRef}
       dir={isRtl ? 'rtl' : 'ltr'}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className="min-h-screen bg-[#F6F6F7] text-[#141418] dark:bg-[#0D0D10] dark:text-[#F4F4F6] flex flex-col overscroll-y-contain"
+      className="min-h-dvh bg-[#F6F6F7] text-[#141418] dark:bg-[#0D0D10] dark:text-[#F4F4F6] flex flex-col overscroll-y-none"
     >
       {/* Pull-to-refresh Indicator */}
       {(pullDistance > 0 || isPullRefreshing) && (
@@ -1290,7 +1915,22 @@ export default function App() {
                   </div>
                 )}
                 <div className="text-[11px] text-white/75 truncate mt-0.5">
-                  {alertBanner.body} · {alertBanner.articleId ? t.openArticle : t.openEvents}
+                  {alertBanner.body} ·{' '}
+                  {alertBanner.articleId
+                    ? t.openArticle
+                    : alertBanner.targetTab === 'lineup'
+                      ? isRtl
+                        ? 'عرض التشكيل'
+                        : 'Open lineup'
+                      : alertBanner.targetTab === 'stats'
+                        ? isRtl
+                          ? 'عرض الإحصائيات'
+                          : 'Open stats'
+                        : alertBanner.targetTab === 'details'
+                          ? isRtl
+                            ? 'فتح المباراة'
+                            : 'Open match'
+                          : t.openEvents}
                 </div>
               </div>
             </button>
@@ -1307,8 +1947,8 @@ export default function App() {
       )}
 
       {/* Top Header */}
-      <header className="sticky top-0 z-30 h-[52px] md:h-[68px] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-md border-b border-[#E5E5EB] dark:border-white/[0.08]">
-        <div className="max-w-7xl mx-auto h-full px-4 md:px-6 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 pt-safe bg-white dark:bg-[#121216] border-b border-[#E5E5EB] dark:border-white/[0.08]">
+        <div className="max-w-7xl mx-auto h-[52px] md:h-[68px] px-4 md:px-6 flex items-center justify-between gap-8">
           <button
             type="button"
             onClick={() => navigate('home')}
@@ -1377,6 +2017,7 @@ export default function App() {
             language={settings.language}
             nowMs={nowMs}
             refreshSignal={matchRefreshSignal}
+            scorers={activeScorers}
             onClose={() => {
               setSelectedMatch(null);
               window.scrollTo({top: 0, behavior: 'smooth'});
@@ -1504,6 +2145,7 @@ export default function App() {
                 onRefresh={() => void fetchLiveClubData(true)}
                 numerals={settings.numerals}
                 language={settings.language}
+                onSelectPlayer={handleOpenPlayer}
               />
             )}
 
@@ -1527,6 +2169,7 @@ export default function App() {
                   advancedStats={liveAdvancedStats}
                   numerals={settings.numerals}
                   language={settings.language}
+                  onSelectPlayer={handleOpenPlayer}
                 />
               </div>
             )}
@@ -1537,10 +2180,13 @@ export default function App() {
                 stories={CLUB_STORIES}
                 news={activeNews}
                 trophies={TROPHIES_DATA}
+                scorers={activeScorers}
+                matches={activeMatches}
                 savedNewsIds={savedNewsIds}
                 savedStoryIds={savedStoryIds}
                 settings={settings}
                 notificationPermission={notificationPermission}
+                notificationStatus={notificationStatus}
                 onChangeSection={(sec) => {
                   setMoreSection(sec);
                   window.scrollTo({top: 0, behavior: 'smooth'});
@@ -1557,6 +2203,7 @@ export default function App() {
                   setSelectedArticle(article);
                   window.scrollTo({top: 0, behavior: 'auto'});
                 }}
+                onSelectPlayer={handleOpenPlayer}
                 onToggleSaveStory={toggleSaveStory}
                 onToggleSaveNews={toggleSaveNews}
                 onUpdateSettings={updateSettings}
@@ -1602,7 +2249,7 @@ export default function App() {
 
       {/* Mobile Bottom Tab Bar */}
       <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#121216]/95 backdrop-blur-md border-t border-[#E4E4EB] dark:border-white/[0.09] pb-safe"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white dark:bg-[#121216] border-t border-[#E4E4EB] dark:border-white/[0.09] pb-safe"
         aria-label={t.brand}
       >
         <div className="grid grid-cols-6 h-[62px] items-center px-0.5">
@@ -1632,6 +2279,13 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      <PlayerModal
+        player={selectedPlayerProfile}
+        onClose={() => setSelectedPlayerProfile(null)}
+        language={settings.language}
+        numerals={settings.numerals}
+      />
     </div>
   );
 }

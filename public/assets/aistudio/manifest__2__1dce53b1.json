@@ -1,0 +1,11 @@
+{
+  "background_color": "#000000",
+  "dir": "ltr",
+  "display": "standalone",
+  "name": "Al ahly",
+  "orientation": "any",
+  "scope": "/",
+  "short_name": "Al ahly",
+  "start_url": "https://ais-pre-2i4lvo3gv6fzu34nzuny5w-780870807331.europe-west3.run.app/",
+  "theme_color": "#c1121f"
+}

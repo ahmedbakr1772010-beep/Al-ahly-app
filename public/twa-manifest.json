@@ -1,0 +1,29 @@
+{
+  "host": "alahly.ai.studio",
+  "name": "الأهلي",
+  "short_name": "الأهلي",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0A0607",
+  "theme_color": "#C1121F",
+  "navigationColor": "#C1121F",
+  "navigationColorDark": "#0A0607",
+  "navigationDividerColor": "#C1121F",
+  "navigationDividerColorDark": "#0A0607",
+  "notificationColor": "#C1121F",
+  "splashScreenColor": "#0A0607",
+  "iconUrl": "https://alahly.ai.studio/icons/icon-512.png?v=6",
+  "maskableIconUrl": "https://alahly.ai.studio/icons/icon-maskable-512.png?v=6",
+  "appId": "studio.ai.alahly.twa",
+  "package_name": "studio.ai.alahly.twa",
+  "launcherName": "الأهلي",
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "generatorApp": "PWABuilder",
+  "webManifestUrl": "https://alahly.ai.studio/manifest.webmanifest",
+  "features": {
+    "notifications": {
+      "enabled": true
+    }
+  }
+}

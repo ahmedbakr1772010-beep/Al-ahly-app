@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "studio.ai.alahly.twa",
+      "sha256_cert_fingerprints": [
+        "7E:5E:44:5E:88:94:E7:10:E6:88:D5:16:74:0F:56:61:E4:A9:25:B0:7D:79:C9:A9:AE:3C:BB:DF:E7:98:45:DB",
+        "E6:D1:1B:B8:AB:29:32:B5:58:79:3F:8B:3F:A2:BC:94:2F:C5:87:BC:3C:F5:9B:65:3C:80:89:F5:AB:D2:AA:EC"
+      ]
+    }
+  }
+]

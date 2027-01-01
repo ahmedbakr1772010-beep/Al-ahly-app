@@ -1,6 +1,6 @@
 export type NavTab = 'home' | 'news' | 'matches' | 'standings' | 'stats' | 'more';
 
-export type MoreSection = 'menu' | 'stories' | 'settings' | 'trophies' | 'saved';
+export type MoreSection = 'menu' | 'squad' | 'stories' | 'settings' | 'trophies' | 'saved';
 
 export type NewsCategory = 'الكل' | 'الفريق الأول' | 'أفريقيا' | 'ألعاب الصالات' | 'بيانات رسمية';
 
@@ -102,6 +102,49 @@ export interface LineupPlayer {
   subInMinute?: number;
   subInExtraMinute?: number;
   replacedPlayer?: string;
+}
+
+export interface PlayerSeasonProfile {
+  name: string;
+  shortName?: string;
+  number?: number;
+  position: 'GK' | 'DEF' | 'MID' | 'FWD' | string;
+  positionLabel: string;
+  teamName: string;
+  teamLogo?: string;
+  isAhly?: boolean;
+  photoUrl?: string;
+  age: number;
+  birthDate?: string;
+  nationality: string;
+  nationalityFlag?: string;
+  height?: string;
+  preferredFoot?: string;
+
+  matchesPlayed: number;
+  starts: number;
+  minutesPlayed: number;
+  rating?: number;
+  yellowCards: number;
+  redCards: number;
+
+  // Goalkeeper Specific
+  cleanSheets?: number;
+  cleanSheetPercentage?: number;
+  goalsConceded?: number;
+  saves?: number;
+  savePercentage?: number;
+  penaltiesSaved?: number;
+
+  // Outfield Specific
+  goals?: number;
+  assists?: number;
+  expectedGoals?: number;
+  expectedAssists?: number;
+  shotsOnTarget?: number;
+  passAccuracy?: number;
+  keyPasses?: number;
+  tackles?: number;
 }
 
 export interface MatchStat {
@@ -284,6 +327,6 @@ export interface MatchAlertBanner {
   scoreLabel?: string;
   image?: string;
   isPlayerPhoto?: boolean;
-  targetTab?: 'events' | 'lineup';
+  targetTab?: 'details' | 'events' | 'lineup' | 'stats';
   timestamp: string;
 }

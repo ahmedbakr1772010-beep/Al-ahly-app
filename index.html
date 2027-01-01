@@ -3,14 +3,66 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#C1121F" />
+    <meta name="theme-color" content="#121216" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Al ahly" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" type="image/png" href="/icons/icon-192.png" />
-    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="manifest" href="/manifest.webmanifest?v=6" />
+    <link rel="icon" href="/favicon.ico?v=6" sizes="any" />
+    <link rel="icon" type="image/png" href="/icons/icon-192.png?v=6" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png?v=6" />
+    <link rel="preload" as="image" href="/icons/ahly-crest.png?v=6" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('ahly_portal_settings_v2');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var isDark =
+            parsed && (parsed.theme === 'dark' || parsed.theme === 'light')
+              ? parsed.theme === 'dark'
+              : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          if (parsed && parsed.language === 'en') {
+            root.lang = 'en';
+            root.dir = 'ltr';
+          }
+          var bg = isDark ? '#0D0D10' : '#FFFFFF';
+          var barBg = isDark ? '#121216' : '#FFFFFF';
+          root.style.backgroundColor = bg;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', barBg);
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: #ffffff;
+        transition: opacity 280ms ease, visibility 280ms ease;
+      }
+      html.dark #boot-splash {
+        background-color: #0d0d10;
+      }
+      #boot-splash.boot-splash-hide {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      #boot-splash img {
+        width: 112px;
+        height: 112px;
+        object-fit: contain;
+        user-select: none;
+        -webkit-user-drag: none;
+      }
+    </style>
     <title>Al ahly</title>
     <meta
       name="description"
@@ -30,7 +82,10 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#F6F6F7] text-[#141418] dark:bg-[#0D0D10] dark:text-[#F4F4F6] antialiased">
+  <body class="bg-[#FFFFFF] text-[#141418] dark:bg-[#0D0D10] dark:text-[#F4F4F6] antialiased">
+    <div id="boot-splash" aria-hidden="true">
+      <img src="/icons/ahly-crest.png?v=6" alt="الأهلي" width="112" height="112" />
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

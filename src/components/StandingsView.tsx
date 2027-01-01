@@ -23,6 +23,7 @@ interface StandingsViewProps {
   onRefresh: () => void;
   numerals: NumeralSystem;
   language: AppLanguage;
+  onSelectPlayer?: (player: {name: string; teamName?: string; photoUrl?: string}) => void;
 }
 
 type StandingsTab = 'league' | 'africa' | 'scorers';
@@ -248,6 +249,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
   onRefresh,
   numerals,
   language,
+  onSelectPlayer,
 }) => {
   const t = STRINGS[language];
   const [tab, setTab] = useState<StandingsTab>('league');
@@ -348,9 +350,17 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                 {scorers.map((s) => (
                   <tr
                     key={`${s.rank}-${s.player}`}
-                    className={
-                      s.isAhly ? 'bg-[#C1121F]/[0.04] dark:bg-[#C1121F]/[0.10]' : ''
+                    onClick={() =>
+                      onSelectPlayer?.({
+                        name: s.player,
+                        teamName: s.team,
+                        photoUrl: s.photoUrl,
+                      })
                     }
+                    className={`cursor-pointer transition-colors hover:bg-[#C1121F]/10 dark:hover:bg-[#C1121F]/20 ${
+                      s.isAhly ? 'bg-[#C1121F]/[0.04] dark:bg-[#C1121F]/[0.10]' : ''
+                    }`}
+                    title={language === 'ar' ? 'اضغط لعرض أرقام وإحصائيات اللاعب' : 'Click to view player stats'}
                   >
                     <td className="py-3.5 px-4 tabular-nums font-semibold text-xs text-[#646473] dark:text-[#A4A4B4]">
                       {formatNum(s.rank, numerals)}

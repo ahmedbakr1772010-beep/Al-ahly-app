@@ -14,7 +14,7 @@ const STAR_POSITIONS = [
   {cx: 31, cy: 6.8, s: 0.72},
 ];
 
-const AHLY_REAL_LOGO_URL = 'https://semedia.filgoal.com/Photos/Team/Medium/1.png';
+const AHLY_REAL_LOGO_URL = '/icons/ahly-crest.png?v=6';
 
 const AhlyFallbackSvg: React.FC<AhlyEmblemProps> = ({className = '', size = 36}) => (
   <svg
@@ -76,28 +76,37 @@ export const AhlyEmblem: React.FC<AhlyEmblemProps> = ({className = '', size = 36
 
 interface ClubBadgeProps {
   team: TeamInfo;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
 }
 
 export const ClubBadge: React.FC<ClubBadgeProps> = ({team, size = 'md'}) => {
-  const px = size === 'sm' ? 28 : size === 'lg' ? 54 : 38;
+  const px = size === 'xs' ? 22 : size === 'sm' ? 28 : size === 'lg' ? 54 : 38;
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setImgFailed(false);
   }, [team.logoUrl]);
 
+  if (team.isAhly) {
+    return (
+      <div
+        className="flex items-center justify-center shrink-0"
+        style={{width: px, height: px}}
+      >
+        <AhlyEmblem size={px} />
+      </div>
+    );
+  }
+
   const logoSrc =
-    team.logoUrl && /^https?:\/\//i.test(team.logoUrl)
+    team.logoUrl && (team.logoUrl.startsWith('/') || /^https?:\/\//i.test(team.logoUrl))
       ? team.logoUrl
-      : team.isAhly
-        ? 'https://semedia.filgoal.com/Photos/Team/Medium/1.png'
-        : undefined;
+      : undefined;
 
   if (logoSrc && !imgFailed) {
     return (
       <div
-        className="flex items-center justify-center shrink-0 rounded-full bg-white/95 p-0.5 shadow-2xs ring-1 ring-black/5 dark:ring-white/10 overflow-hidden"
+        className="flex items-center justify-center shrink-0"
         style={{width: px, height: px}}
       >
         <img
@@ -108,17 +117,6 @@ export const ClubBadge: React.FC<ClubBadgeProps> = ({team, size = 'md'}) => {
           onError={() => setImgFailed(true)}
           className="w-full h-full object-contain"
         />
-      </div>
-    );
-  }
-
-  if (team.isAhly) {
-    return (
-      <div
-        className="flex items-center justify-center shrink-0"
-        style={{width: px, height: px}}
-      >
-        <AhlyEmblem size={px} />
       </div>
     );
   }
