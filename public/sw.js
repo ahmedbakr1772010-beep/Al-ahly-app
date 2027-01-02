@@ -1,6 +1,6 @@
-const CACHE_NAME = 'ahly-portal-v21';
-const DEFAULT_ICON = '/icons/icon-192.png?v=6';
-const DEFAULT_BADGE = '/icons/ahly-crest.png?v=6';
+const CACHE_NAME = 'ahly-portal-v22';
+const DEFAULT_ICON = '/icons/icon-192.png?v=9';
+const DEFAULT_BADGE = '/icons/ahly-crest.png?v=9';
 const EMPTY_ICON = '/icons/empty-192.png?v=1';
 
 self.addEventListener('install', (event) => {
@@ -136,7 +136,7 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data || {};
-  const validTabs = ['details', 'events', 'lineup', 'stats'];
+  const validTabs = ['details', 'events', 'videos', 'lineup', 'stats'];
   const matchTab = validTabs.includes(data.matchTab) ? data.matchTab : 'events';
   const targetUrl = data.articleId
     ? `/?articleId=${encodeURIComponent(data.articleId)}`

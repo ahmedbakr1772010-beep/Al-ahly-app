@@ -105,7 +105,7 @@ const SquadPlayerAvatar: React.FC<{
   }, [photoUrl]);
 
   return (
-    <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-gradient-to-b from-[#F6EFEF] to-[#EBDADA] dark:from-[#2B0C11] dark:to-[#17090B] flex items-center justify-center">
+    <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-gradient-to-b from-[#F2F2F6] to-[#E6E6EE] dark:from-[#22222A] dark:to-[#17171C] flex items-center justify-center">
       {photoUrl && !failed ? (
         <img
           src={photoUrl}
@@ -324,7 +324,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
   );
 
   const BackHeader = ({title, subtitle}: {title: string; subtitle?: string}) => (
-    <div className="flex items-start gap-3 pb-4 border-b border-[#E8DADA] dark:border-[#C1121F]/22">
+    <div className="flex items-start gap-3 pb-4 border-b border-[#E6E6EB] dark:border-white/[0.08]">
       <button
         type="button"
         onClick={() => {
@@ -332,7 +332,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
           setResetDone(false);
           onChangeSection('menu');
         }}
-        className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/24 text-[#1A1112] dark:text-white hover:border-[#C49A3A]/60 transition-colors shrink-0 cursor-pointer"
+        className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] text-[#141418] dark:text-white hover:border-[#C1121F]/50 transition-colors shrink-0 cursor-pointer"
         aria-label={t.navMore}
       >
         <BackIcon className="w-5 h-5" />
@@ -412,16 +412,14 @@ export const MoreView: React.FC<MoreViewProps> = ({
         </div>
 
         {/* Heritage Identity Banner */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-[#120406] via-[#3A070E] to-[#9E0C17] border border-[#C49A3A]/35 ahly-star-glow text-white rounded-2xl p-6 md:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-          <div className="pointer-events-none absolute inset-0 ahly-kit-stripe" aria-hidden="true" />
-          <div className="pointer-events-none absolute top-0 inset-x-0 h-[2px] ahly-gold-line" aria-hidden="true" />
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#0A0A0D] via-[#1B080A] to-[#8C0D16] border border-white/10 shadow-lg text-white rounded-2xl p-6 md:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div className="relative z-10 flex items-center gap-4">
             <AhlyEmblem size={56} />
             <div>
               <h2 className="font-display text-xl md:text-2xl font-bold leading-snug">
                 {t.brandFull}
               </h2>
-              <p className="text-xs md:text-sm text-[#E2C275] mt-1 tabular-nums">
+              <p className="text-xs md:text-sm text-white/85 mt-1 tabular-nums">
                 {isRtl
                   ? `تأسس عام ${formatNum(1907, numerals)} · نادي القرن الأفريقي`
                   : `Founded ${formatNum(1907, numerals)} · African Club of the Century`}
@@ -438,7 +436,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               </div>
             </div>
             <div>
-              <div className="font-display text-2xl font-extrabold tabular-nums text-[#E2C275]">
+              <div className="font-display text-2xl font-extrabold tabular-nums text-white/85">
                 {formatNum(12, numerals)}
               </div>
               <div className="text-[11px] text-white/70">
@@ -449,7 +447,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
         </div>
 
         {/* Menu Rows */}
-        <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl divide-y divide-[#F2E9E9] dark:divide-white/[0.07] overflow-hidden shadow-xs">
+        <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07] overflow-hidden shadow-xs">
           {items.map((item) => {
             const Icon = item.icon;
             return (
@@ -551,7 +549,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               rating: player.rating,
             })
           }
-          className="group bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 hover:border-[#C1121F]/60 rounded-2xl p-2.5 sm:p-3 flex flex-col text-start transition-all hover:shadow-md cursor-pointer"
+          className="group bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/60 rounded-2xl p-2.5 sm:p-3 flex flex-col text-start transition-all hover:shadow-md cursor-pointer"
         >
           <SquadPlayerAvatar
             name={player.name}
@@ -602,7 +600,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
             <button
               type="button"
               onClick={() => onChangeSection('menu')}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/24 text-[#141418] dark:text-white hover:border-[#C1121F]/50 transition-colors shrink-0 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] text-[#141418] dark:text-white hover:border-[#C1121F]/50 transition-colors shrink-0 cursor-pointer"
               aria-label={t.navMore}
             >
               <BackIcon className="w-5 h-5" />
@@ -623,7 +621,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
             type="button"
             onClick={() => void fetchLiveSquad(true)}
             disabled={squadLoading}
-            className="min-h-[40px] min-w-[40px] px-3 rounded-xl bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/24 text-[#141418] dark:text-white hover:border-[#C1121F]/50 inline-flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+            className="min-h-[40px] min-w-[40px] px-3 rounded-xl bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] text-[#141418] dark:text-white hover:border-[#C1121F]/50 inline-flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-60"
             aria-label={isRtl ? 'تحديث القائمة' : 'Refresh squad'}
           >
             <RefreshCw className={`w-4 h-4 ${squadLoading ? 'animate-spin text-[#C1121F]' : ''}`} />
@@ -641,7 +639,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
             placeholder={
               isRtl ? 'ابحث باسم اللاعب أو رقم القميص...' : 'Search by player name or number...'
             }
-            className="w-full min-h-[44px] ps-10 pe-4 rounded-xl bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/24 text-sm text-[#141418] dark:text-white placeholder:text-[#8E8E9E] focus:outline-none focus:border-[#C1121F]/60 transition-colors"
+            className="w-full min-h-[44px] ps-10 pe-4 rounded-xl bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] text-sm text-[#141418] dark:text-white placeholder:text-[#8E8E9E] focus:outline-none focus:border-[#C1121F]/60 transition-colors"
           />
         </div>
 
@@ -655,7 +653,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                 squadFilter === f.id
                   ? 'bg-[#C1121F] text-white'
-                  : 'bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/24 text-[#4A4A57] dark:text-[#C4C4D0] hover:border-[#C1121F]/50'
+                  : 'bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] text-[#4A4A57] dark:text-[#C4C4D0] hover:border-[#C1121F]/50'
               }`}
             >
               <span>{f.label}</span>
@@ -671,7 +669,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
         </div>
 
         {groups.length === 0 ? (
-          <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-10 text-center">
+          <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-10 text-center">
             <Users className="w-8 h-8 text-[#9E9EAE] mx-auto mb-3" />
             <p className="font-display font-bold text-base text-[#141418] dark:text-white">
               {isRtl ? 'لا يوجد لاعب مطابق للبحث' : 'No matching players found'}
@@ -727,7 +725,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 era === item
                   ? 'bg-[#C1121F] text-white'
-                  : 'bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/24 text-[#4A4A57] dark:text-[#C4C4D0] hover:border-[#C1121F]/50'
+                  : 'bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] text-[#4A4A57] dark:text-[#C4C4D0] hover:border-[#C1121F]/50'
               }`}
             >
               {item === 'الكل' ? t.allCompetitions : item}
@@ -756,7 +754,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/52 to-black/20" />
             <div className="relative z-10 p-6 md:p-8 max-w-2xl">
-              <div className="text-xs font-medium text-[#E2C275] mb-2 tabular-nums">
+              <div className="text-xs font-medium text-white/85 mb-2 tabular-nums">
                 {formatNum(spotlight.chapterNumber, numerals)} · {spotlight.era} ·{' '}
                 {formatTextDigits(spotlight.year, numerals)}
               </div>
@@ -785,7 +783,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
                     onSelectStory(story);
                   }
                 }}
-                className="group bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 hover:border-[#C49A3A]/60 rounded-2xl overflow-hidden flex flex-col justify-between cursor-pointer transition-colors"
+                className="group bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/50 rounded-2xl overflow-hidden flex flex-col justify-between cursor-pointer transition-colors"
               >
                 <div>
                   {story.image && (
@@ -859,7 +857,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
           {trophies.map((item) => (
             <div
               key={item.id}
-              className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 flex flex-col justify-between gap-4"
+              className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 flex flex-col justify-between gap-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -898,7 +896,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
         />
 
         {savedNewsList.length === 0 && savedStoriesList.length === 0 ? (
-          <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-10 text-center">
+          <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-10 text-center">
             <Bookmark className="w-8 h-8 text-[#9E9EAE] mx-auto mb-3" />
             <p className="font-display font-bold text-base text-[#141418] dark:text-white">
               {isRtl ? 'لا توجد عناصر محفوظة بعد' : 'No saved items yet'}
@@ -916,7 +914,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
                 <h2 className="font-display text-base font-bold text-[#141418] dark:text-white">
                   {t.storiesTitle} ({formatNum(savedStoriesList.length, numerals)})
                 </h2>
-                <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07]">
+                <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07]">
                   {savedStoriesList.map((story) => (
                     <div
                       key={story.id}
@@ -961,7 +959,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
                 <h2 className="font-display text-base font-bold text-[#141418] dark:text-white">
                   {t.navNews} ({formatNum(savedNewsList.length, numerals)})
                 </h2>
-                <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07]">
+                <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07]">
                   {savedNewsList.map((article) => (
                     <div
                       key={article.id}
@@ -1107,7 +1105,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
       />
 
       {/* Appearance & Language */}
-      <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07]">
+      <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07]">
         {/* Language Toggle */}
         <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -1119,7 +1117,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               {isRtl ? 'بدّل بين العربية والإنجليزية داخل التطبيق' : 'Switch app language between Arabic and English'}
             </p>
           </div>
-          <div className="inline-flex p-1 bg-[#F2E9E9] dark:bg-[#230B10] border border-[#E5D4D4] dark:border-[#C1121F]/22 rounded-xl self-start sm:self-auto">
+          <div className="inline-flex p-1 bg-[#EFEFF3] dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.08] rounded-xl self-start sm:self-auto">
             <button
               type="button"
               onClick={() => onUpdateSettings({language: 'ar'})}
@@ -1155,7 +1153,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               {isRtl ? 'اختر بين الوضع الفاتح أو الداكن' : 'Choose light or dark mode'}
             </p>
           </div>
-          <div className="inline-flex p-1 bg-[#F2E9E9] dark:bg-[#230B10] border border-[#E5D4D4] dark:border-[#C1121F]/22 rounded-xl self-start sm:self-auto">
+          <div className="inline-flex p-1 bg-[#EFEFF3] dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.08] rounded-xl self-start sm:self-auto">
             <button
               type="button"
               onClick={() => onUpdateSettings({theme: 'light'})}
@@ -1193,7 +1191,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               {isRtl ? 'يُطبَّق داخل قارئ الأخبار وحكايات النادي' : 'Applied in article and story reader'}
             </p>
           </div>
-          <div className="inline-flex p-1 bg-[#F2E9E9] dark:bg-[#230B10] border border-[#E5D4D4] dark:border-[#C1121F]/22 rounded-xl self-start sm:self-auto">
+          <div className="inline-flex p-1 bg-[#EFEFF3] dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.08] rounded-xl self-start sm:self-auto">
             {fontSizeOptions.map((opt) => (
               <button
                 key={opt.id}
@@ -1221,7 +1219,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               {isRtl ? 'طريقة عرض النتائج والترتيب والتواريخ' : 'Display digits style across the app'}
             </p>
           </div>
-          <div className="inline-flex p-1 bg-[#F2E9E9] dark:bg-[#230B10] border border-[#E5D4D4] dark:border-[#C1121F]/22 rounded-xl self-start sm:self-auto">
+          <div className="inline-flex p-1 bg-[#EFEFF3] dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.08] rounded-xl self-start sm:self-auto">
             {numeralOptions.map((opt) => (
               <button
                 key={opt.id}
@@ -1249,7 +1247,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
               {isRtl ? 'تحديث الأخبار والمباريات في الخلفية تلقائياً' : 'Background refresh interval for live feeds'}
             </p>
           </div>
-          <div className="inline-flex p-1 bg-[#F2E9E9] dark:bg-[#230B10] border border-[#E5D4D4] dark:border-[#C1121F]/22 rounded-xl self-start sm:self-auto">
+          <div className="inline-flex p-1 bg-[#EFEFF3] dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.08] rounded-xl self-start sm:self-auto">
             {autoRefreshOptions.map((opt) => (
               <button
                 key={opt.id}
@@ -1269,7 +1267,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
       </section>
 
       {/* Granular Match Notifications */}
-      <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07]">
+      <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07]">
         <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-base font-bold text-[#141418] dark:text-white">
@@ -1379,7 +1377,7 @@ export const MoreView: React.FC<MoreViewProps> = ({
       </section>
 
       {/* Reset & About */}
-      <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07]">
+      <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07]">
         <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-sm font-bold text-[#141418] dark:text-white">

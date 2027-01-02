@@ -102,22 +102,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onSelectMatch(nextMatch);
               }
             }}
-            className="group relative rounded-2xl overflow-hidden bg-gradient-to-br from-[#120406] via-[#3A070E] to-[#9E0C17] text-white cursor-pointer ahly-star-glow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C49A3A] border border-[#C49A3A]/35"
+            className="group relative rounded-2xl overflow-hidden bg-gradient-to-br from-[#0A0A0D] via-[#1B080A] to-[#8C0D16] text-white cursor-pointer shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C1121F] border border-white/10"
           >
-            {/* Subtle stadium backdrop blended in crimson/black */}
+            {/* Subtle stadium backdrop blended in dark/red */}
             <SafeImage
               src={CLUB_IMAGES.heroStadium}
               alt="ستاد القاهرة الدولي ليلاً"
               fallbackLabel={t.nextMatch}
               className="absolute inset-0 w-full h-full object-cover opacity-22 mix-blend-luminosity transition-transform duration-500 ease-out group-hover:scale-[1.03]"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#120406]/92 via-[#33060C]/65 to-[#A80D1A]/42" />
-            <div className="pointer-events-none absolute inset-0 ahly-kit-stripe" aria-hidden="true" />
-            <div className="pointer-events-none absolute top-0 inset-x-0 h-[2px] ahly-gold-line" aria-hidden="true" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-[#9E0E19]/35" />
 
             {/* Top line ONLY: Competition · Weekday Day Month · Time */}
             <div className="relative z-10 px-4 pt-3.5 pb-1 md:px-6 md:pt-4 text-center">
-              <div className="text-[11px] md:text-xs font-semibold text-[#E2C275] tabular-nums truncate">
+              <div className="text-[11px] md:text-xs font-semibold text-white/80 tabular-nums truncate">
                 {formatTextDigits(matchMetaTop, numerals)}
               </div>
             </div>
@@ -163,7 +161,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <span>{formatNum(nextMatch.awayScore ?? 0, numerals)}</span>
                     </div>
                   ) : (
-                    <div className="font-display text-lg md:text-xl font-extrabold text-[#E2C275]">
+                    <div className="font-display text-lg md:text-xl font-extrabold text-white/85">
                       {t.vs}
                     </div>
                   )}
@@ -198,7 +196,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           </article>
         ) : (
-          <div className="h-[172px] rounded-2xl bg-[#1D090D] border border-[#C1121F]/25 animate-pulse" />
+          <div className="h-[172px] rounded-2xl bg-[#17171C] border border-white/[0.08] animate-pulse" />
         )}
       </section>
 
@@ -218,10 +216,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
         </div>
 
-        <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl overflow-hidden shadow-xs">
+        <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl overflow-hidden shadow-xs">
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="text-[11px] font-medium text-[#7A6365] dark:text-[#B49A9E] border-b border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7] dark:bg-[#210C10]">
+              <tr className="text-[11px] font-medium text-[#6C6C7B] dark:text-[#9C9CAA] border-b border-[#EFEFF3] dark:border-white/[0.07] bg-[#FAFAFC] dark:bg-[#1E1E25]">
                 <th className="py-2 ps-3.5 pe-1 text-start font-medium w-7">#</th>
                 <th className="py-2 px-1 text-start font-medium">
                   {language === 'ar' ? 'الفريق' : 'Team'}
@@ -237,7 +235,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F3EAEA] dark:divide-white/[0.06]">
+            <tbody className="divide-y divide-[#EFEFF3] dark:divide-white/[0.06]">
               {topStandings.length > 0 ? (
                 topStandings.map((row) => {
                   const gd = row.goalsFor - row.goalsAgainst;
@@ -246,15 +244,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       key={`${row.position}-${row.team.name}`}
                       className={
                         row.team.isAhly
-                          ? 'bg-gradient-to-l from-[#C1121F]/[0.12] via-[#C1121F]/[0.06] to-transparent dark:from-[#C1121F]/[0.30] dark:via-[#C1121F]/[0.14] dark:to-transparent font-semibold'
+                          ? 'bg-[#C1121F]/[0.07] dark:bg-[#C1121F]/[0.14] font-semibold'
                           : ''
                       }
                     >
                       <td
                         className={`py-2 ps-3.5 pe-1 text-start tabular-nums text-[11px] ${
                           row.team.isAhly
-                            ? 'font-extrabold text-[#B88A1F] dark:text-[#E2C275]'
-                            : 'font-medium text-[#705B5E] dark:text-[#AC9699]'
+                            ? 'font-extrabold text-[#C1121F]'
+                            : 'font-medium text-[#6C6C7B] dark:text-[#9C9CAA]'
                         }`}
                       >
                         {formatNum(row.position, numerals)}
@@ -265,8 +263,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           <span
                             className={`truncate text-[13px] leading-tight ${
                               row.team.isAhly
-                                ? 'text-[#9E0E19] dark:text-[#FFB0B6] font-bold'
-                                : 'text-[#241618] dark:text-[#F2E6E7] font-medium'
+                                ? 'text-[#C1121F] dark:text-[#FF8A93] font-bold'
+                                : 'text-[#1E1E26] dark:text-[#EAEAEF] font-medium'
                             }`}
                           >
                             {row.team.name}
@@ -328,9 +326,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onSelectStory(dailyStory);
             }
           }}
-          className="group bg-gradient-to-l from-[#FFFBF3] to-white dark:from-[#23140A] dark:to-[#170A0D] border border-[#E7D6B9] dark:border-[#C49A3A]/32 hover:border-[#C49A3A]/70 rounded-2xl p-3 flex items-center gap-3.5 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#C49A3A]"
+          className="group bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/50 rounded-2xl p-3 flex items-center gap-3.5 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#C1121F]"
         >
-          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-[#210C0E] ring-1 ring-[#C49A3A]/30 shrink-0">
+          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-[#1E1E25] shrink-0">
             <SafeImage
               src={dailyStory.image}
               alt={dailyStory.imageAlt || dailyStory.title}
@@ -340,7 +338,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="text-[11px] font-semibold text-[#B88A1F] dark:text-[#E2C275] truncate tabular-nums">
+            <div className="text-[11px] font-semibold text-[#C1121F] truncate tabular-nums">
               <span>{language === 'ar' ? 'من أرشيف النادي' : 'Club Archive'}</span>
               <span className="mx-1.5 text-[#C0C0CC] dark:text-white/25" aria-hidden="true">·</span>
               <span>{formatTextDigits(dailyStory.year, numerals)}</span>
@@ -361,7 +359,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* 4. LATEST NEWS — LAST SECTION ON HOME PAGE */}
       <section className="space-y-5">
-        <div className="flex items-end justify-between gap-4 border-b border-[#E8DADA] dark:border-[#C1121F]/22 pb-3.5">
+        <div className="flex items-end justify-between gap-4 border-b border-[#E6E6EB] dark:border-white/[0.08] pb-3.5">
           <div>
             <h2 className="font-display text-xl md:text-2xl font-bold text-[#141418] dark:text-white">
               {t.latestNews}
@@ -398,9 +396,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onSelectArticle(leadNews);
                 }
               }}
-              className="lg:col-span-6 group bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 hover:border-[#C1121F]/50 rounded-2xl overflow-hidden flex flex-col cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#C1121F]"
+              className="lg:col-span-6 group bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/50 rounded-2xl overflow-hidden flex flex-col cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[#C1121F]"
             >
-              <div className="aspect-[16/10] w-full overflow-hidden bg-[#1D0B0E]">
+              <div className="aspect-[16/10] w-full overflow-hidden bg-[#1E1E25]">
                 <SafeImage
                   src={leadNews.image}
                   alt={leadNews.imageAlt || leadNews.title}
@@ -452,7 +450,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </article>
           )}
 
-          <div className="lg:col-span-6 bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl divide-y divide-[#F2E9E9] dark:divide-white/[0.07] flex flex-col justify-between overflow-hidden">
+          <div className="lg:col-span-6 bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl divide-y divide-[#EFEFF3] dark:divide-white/[0.07] flex flex-col justify-between overflow-hidden">
             {secondaryNews.map((article) => {
               const saved = savedNewsIds.includes(article.id);
               return (
@@ -467,10 +465,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       onSelectArticle(article);
                     }
                   }}
-                  className="group p-4 md:p-5 flex items-center gap-4 hover:bg-[#FCF6F6] dark:hover:bg-[#C1121F]/[0.08] transition-colors cursor-pointer flex-1"
+                  className="group p-4 md:p-5 flex items-center gap-4 hover:bg-[#FAFAFC] dark:hover:bg-white/[0.03] transition-colors cursor-pointer flex-1"
                 >
                   {article.image && (
-                    <div className="w-24 h-20 rounded-xl overflow-hidden bg-[#1D0B0E] shrink-0">
+                    <div className="w-24 h-20 rounded-xl overflow-hidden bg-[#1E1E25] shrink-0">
                       <SafeImage
                         src={article.image}
                         alt={article.imageAlt || article.title}

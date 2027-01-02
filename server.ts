@@ -120,8 +120,12 @@ interface LiveHighlightVideo {
   videoId: string;
   title: string;
   embedUrl: string;
+  watchUrl?: string;
   thumbnailUrl: string;
   sourceLabel?: string;
+  channelName?: string;
+  category?: 'highlight' | 'live' | 'full_match' | 'official';
+  embeddable?: boolean;
 }
 
 interface LiveLineupPlayer {
@@ -157,6 +161,7 @@ interface LiveMatchDetail {
   events: LiveMatchEvent[];
   highlights: LiveHighlight[];
   highlightVideo?: LiveHighlightVideo;
+  videos?: LiveHighlightVideo[];
   lineupStatus: 'official' | 'expected' | 'unavailable';
   homeFormation?: string;
   awayFormation?: string;
@@ -2891,6 +2896,280 @@ async function resolveMatchHighlightVideo(params: {
   return task;
 }
 
+const matchVideosCache = new Map<
+  string,
+  {videos: LiveHighlightVideo[]; updatedAtMs: number}
+>();
+const matchVideosInFlight = new Map<string, Promise<LiveHighlightVideo[]>>();
+
+function isDomesticCompetition(compRaw: string): boolean {
+  const c = compRaw.trim();
+  if (!c) return true;
+  if (/أبطال|افريقيا|أفريقيا|كونفدرالية|الكونفدرالية|كأس العالم|إنتركونتيننتال|انتركونتيننتال|سوبر أفريقي|سوبر افريقي|CAF|FIFA/i.test(c)) {
+    return false;
+  }
+  return /الدوري المصري|الدوري|كأس مصر|عاصمة مصر|الرابطة|السوبر المصري|مصر/i.test(c);
+}
+
+async function verifyOfficialYoutubeVideo(videoId: string): Promise<{
+  authorName: string;
+  title: string;
+  embeddable: boolean;
+} | null> {
+  try {
+    const [oembedStr, embedHtml] = await Promise.all([
+      fetchTextSafe(
+        `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`,
+        5000
+      ),
+      fetchTextSafe(`https://www.youtube.com/embed/${videoId}`, 5000),
+    ]);
+    if (!oembedStr) return null;
+    const oembed = JSON.parse(oembedStr) as {author_name?: string; title?: string};
+    const authorName = String(oembed.author_name || '').trim();
+    if (!isOfficialHighlightChannel(authorName)) return null;
+    const unavailable =
+      !embedHtml ||
+      /UNPLAYABLE|Video unavailable/i.test(embedHtml);
+    if (unavailable) return null;
+    const embeddable = !/"playableInEmbed"\s*:\s*false/i.test(embedHtml);
+    return {
+      authorName,
+      title: String(oembed.title || '').trim(),
+      embeddable,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveMatchVideos(params: {
+  filgoalId: string;
+  competition: string;
+  homeName: string;
+  awayName: string;
+  homeScore?: number;
+  awayScore?: number;
+  isFinished: boolean;
+  isLive: boolean;
+  highlightVideo?: LiveHighlightVideo | null;
+}): Promise<LiveHighlightVideo[]> {
+  const modeKey = params.isLive ? 'live' : params.isFinished ? 'fin' : 'up';
+  const cacheKey = `${params.filgoalId || `${params.homeName}-${params.awayName}`}:${modeKey}`;
+  const cached = matchVideosCache.get(cacheKey);
+  if (cached) {
+    const ttl = params.isLive
+      ? 2 * 60 * 1000
+      : cached.videos.length > 0
+        ? params.isFinished
+          ? 30 * 60 * 1000
+          : 10 * 60 * 1000
+        : 3 * 60 * 1000;
+    if (Date.now() - cached.updatedAtMs < ttl) {
+      if (
+        params.highlightVideo &&
+        !cached.videos.some((v) => v.videoId === params.highlightVideo!.videoId)
+      ) {
+        return [
+          {
+            ...params.highlightVideo,
+            watchUrl:
+              params.highlightVideo.watchUrl ||
+              `https://www.youtube.com/watch?v=${params.highlightVideo.videoId}`,
+            category: params.highlightVideo.category || 'highlight',
+            embeddable: params.highlightVideo.embeddable ?? true,
+          },
+          ...cached.videos,
+        ].slice(0, 6);
+      }
+      return cached.videos;
+    }
+  }
+
+  const inflight = matchVideosInFlight.get(cacheKey);
+  if (inflight) return inflight;
+
+  const task = (async (): Promise<LiveHighlightVideo[]> => {
+    const results: LiveHighlightVideo[] = [];
+    const seenIds = new Set<string>();
+
+    if (params.highlightVideo?.videoId) {
+      seenIds.add(params.highlightVideo.videoId);
+      results.push({
+        ...params.highlightVideo,
+        watchUrl:
+          params.highlightVideo.watchUrl ||
+          `https://www.youtube.com/watch?v=${params.highlightVideo.videoId}`,
+        category: params.highlightVideo.category || 'highlight',
+        embeddable: params.highlightVideo.embeddable ?? true,
+      });
+    }
+
+    try {
+      const domestic = isDomesticCompetition(params.competition);
+      const homeEn = englishTeamHint(params.homeName);
+      const awayEn = englishTeamHint(params.awayName);
+      const scoreToken =
+        params.isFinished && params.homeScore !== undefined && params.awayScore !== undefined
+          ? `${params.homeScore}-${params.awayScore}`
+          : '';
+
+      const searchQueries: string[] = domestic
+        ? params.isFinished
+          ? [
+              `كورة بلس ملخص وأهداف ${params.homeName} ${params.awayName}`,
+              `كورة بلس مباراة ${params.homeName} ${params.awayName} كاملة`,
+              `كورة بلس ${params.homeName} ${params.awayName} ${scoreToken}`.trim(),
+              `${params.homeName} ${params.awayName} أون سبورت`,
+            ]
+          : [
+              `بث مباشر ${params.homeName} ${params.awayName} كورة بلس`,
+              `كورة بلس ${params.homeName} ${params.awayName}`,
+              `${params.homeName} ${params.awayName} أون سبورت`,
+            ]
+        : params.isFinished
+          ? [
+              homeEn && awayEn
+                ? `beIN SPORTS ${homeEn} ${awayEn} highlights`
+                : `بين سبورت ${params.homeName} ${params.awayName}`,
+              homeEn && awayEn
+                ? `CAF TV ${homeEn} ${awayEn}`
+                : `${params.homeName} ${params.awayName} ملخص`,
+            ]
+          : [
+              homeEn && awayEn
+                ? `beIN SPORTS ${homeEn} ${awayEn} live`
+                : `بث مباشر ${params.homeName} ${params.awayName} بين سبورت`,
+              homeEn && awayEn
+                ? `CAF TV ${homeEn} ${awayEn}`
+                : `بين سبورت ${params.homeName} ${params.awayName}`,
+            ];
+
+      const candidates: Array<{
+        videoId: string;
+        title: string;
+        channel: string;
+        category: 'highlight' | 'live' | 'full_match' | 'official';
+        score: number;
+      }> = [];
+      const seenCand = new Set<string>(seenIds);
+
+      for (const q of searchQueries) {
+        const ytHtml = await fetchTextSafe(
+          `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+          8000
+        );
+        if (!ytHtml) continue;
+
+        const dataMatch = ytHtml.match(/var\s+ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
+        const searchSource = dataMatch ? dataMatch[1] : ytHtml;
+        const rendererRegex =
+          /"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"[\s\S]{0,1800}?"title":\{"runs":\[\{"text":"([^"]+)"[\s\S]{0,1800}?"(?:ownerText|longBylineText)":\{"runs":\[\{"text":"([^"]+)"/g;
+
+        for (const m of searchSource.matchAll(rendererRegex)) {
+          const videoId = m[1];
+          if (seenCand.has(videoId)) continue;
+          const rawTitle = m[2].replace(/\\u0026/g, '&').replace(/\\"/g, '"').trim();
+          const channelName = m[3].replace(/\\u0026/g, '&').replace(/\\"/g, '"').trim();
+
+          if (!isOfficialHighlightChannel(channelName)) continue;
+
+          if (/shorts|بيس|ea fc|\bpes\b|\bfifa\b.*gameplay|رد فعل|توقعات|قبل المباراة|مؤتمر صحفي|تصريحات/i.test(rawTitle)) {
+            continue;
+          }
+          const isLiveTitle = /بث مباشر|مباشر|live\s*stream|\blive\b/i.test(rawTitle);
+          if (params.isFinished && isLiveTitle) continue;
+
+          if (
+            !textContainsTeamName(rawTitle, params.homeName) ||
+            !textContainsTeamName(rawTitle, params.awayName)
+          ) {
+            continue;
+          }
+
+          let category: 'highlight' | 'live' | 'full_match' | 'official' = 'official';
+          let sc = 25;
+          if (isLiveTitle && !params.isFinished) {
+            category = 'live';
+            sc += 70;
+          } else if (/المباراة كاملة|مباراة كاملة|full\s*match|البث الكامل|مباراة\s.*كاملة/i.test(rawTitle)) {
+            category = 'full_match';
+            sc += 65;
+          } else if (/ملخص|highlights|أهداف|اهداف|goals/i.test(rawTitle)) {
+            category = 'highlight';
+            sc += 55;
+          }
+
+          if (domestic && /kora\s*plus|كورة\s*بلس|on\s*sport|ontime/i.test(channelName)) {
+            sc += 25;
+          }
+          if (!domestic && /bein\s*sports?|بين\s*سبورت|caf/i.test(channelName)) {
+            sc += 25;
+          }
+          if (
+            params.isFinished &&
+            params.homeScore !== undefined &&
+            params.awayScore !== undefined &&
+            (rawTitle.includes(`${params.homeScore}-${params.awayScore}`) ||
+              rawTitle.includes(`${params.homeScore} - ${params.awayScore}`) ||
+              rawTitle.includes(`${params.homeScore}:${params.awayScore}`) ||
+              rawTitle.includes(`${params.awayScore}-${params.homeScore}`) ||
+              rawTitle.includes(`${params.awayScore} - ${params.homeScore}`) ||
+              rawTitle.includes(`${params.awayScore}:${params.homeScore}`))
+          ) {
+            sc += 25;
+          }
+
+          seenCand.add(videoId);
+          candidates.push({videoId, title: rawTitle, channel: channelName, category, score: sc});
+        }
+        if (candidates.length >= 8) break;
+      }
+
+      candidates.sort((a, b) => b.score - a.score);
+      const maxExtra = Math.max(0, 6 - results.length);
+      let added = 0;
+
+      for (const cand of candidates.slice(0, 7)) {
+        if (added >= maxExtra) break;
+        const verified = await verifyOfficialYoutubeVideo(cand.videoId);
+        if (!verified) continue;
+        seenIds.add(cand.videoId);
+        const catLabel =
+          cand.category === 'live'
+            ? 'بث مباشر رسمي'
+            : cand.category === 'full_match'
+              ? 'المباراة كاملة'
+              : cand.category === 'highlight'
+                ? 'ملخص وأهداف'
+                : 'فيديو رسمي';
+        results.push({
+          videoId: cand.videoId,
+          title: cand.title || verified.title,
+          embedUrl: `https://www.youtube.com/embed/${cand.videoId}?rel=0&playsinline=1&modestbranding=1`,
+          watchUrl: `https://www.youtube.com/watch?v=${cand.videoId}`,
+          thumbnailUrl: `https://i.ytimg.com/vi/${cand.videoId}/hqdefault.jpg`,
+          sourceLabel: `${catLabel} · ${verified.authorName}`,
+          channelName: verified.authorName,
+          category: cand.category,
+          embeddable: verified.embeddable,
+        });
+        added++;
+      }
+
+      matchVideosCache.set(cacheKey, {videos: results, updatedAtMs: Date.now()});
+      return results;
+    } catch {
+      return results;
+    } finally {
+      matchVideosInFlight.delete(cacheKey);
+    }
+  })();
+
+  matchVideosInFlight.set(cacheKey, task);
+  return task;
+}
+
 interface FotmobFixtureSummary {
   id: number;
   homeName: string;
@@ -3118,12 +3397,12 @@ async function ensureFotmobFixturesLoaded(force = false, startDateIso = '2026-07
         const homeId = Number(f.home?.id);
         const awayId = Number(f.away?.id);
         const homeLogoUrl = homeMapped.isAhly
-          ? '/icons/ahly-crest.png?v=6'
+          ? '/icons/ahly-crest.png?v=9'
           : Number.isFinite(homeId) && homeId > 0
             ? `https://images.fotmob.com/image_resources/logo/teamlogo/${homeId}.png`
             : undefined;
         const awayLogoUrl = awayMapped.isAhly
-          ? '/icons/ahly-crest.png?v=6'
+          ? '/icons/ahly-crest.png?v=9'
           : Number.isFinite(awayId) && awayId > 0
             ? `https://images.fotmob.com/image_resources/logo/teamlogo/${awayId}.png`
             : undefined;
@@ -4064,6 +4343,19 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
       })
     : undefined;
 
+  const isMatchLiveNow = !isFinished && effectiveStatusIndicator === 2;
+  const matchVideos = await resolveMatchVideos({
+    filgoalId,
+    competition: fgCompetitionName || round || '',
+    homeName: fgHomeName || 'الأهلي',
+    awayName: fgAwayName || '',
+    homeScore: effectiveHomeScore,
+    awayScore: effectiveAwayScore,
+    isFinished,
+    isLive: isMatchLiveNow,
+    highlightVideo: highlightVideo ?? null,
+  });
+
   const detail: LiveMatchDetail = {
     filgoalId,
     round: round || undefined,
@@ -4078,7 +4370,7 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
     matchStatusName: effectiveStatusName,
     matchStatusIndicator: isFinished ? 3 : effectiveStatusIndicator,
     liveMinute: isFinished ? 'انتهت' : liveMinute,
-    isLive: !isFinished && effectiveStatusIndicator === 2,
+    isLive: isMatchLiveNow,
     timeElapsedBeforeStatus:
       typeof rawStatus?.TimeElapsedBeforeStatus === 'number'
         ? rawStatus.TimeElapsedBeforeStatus
@@ -4088,6 +4380,7 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
     events: sortedEvents,
     highlights,
     highlightVideo: highlightVideo ?? undefined,
+    videos: matchVideos,
     lineupStatus,
     homeFormation,
     awayFormation,
@@ -5304,7 +5597,7 @@ async function sendPushToSubscription(
 ): Promise<{ok: boolean; expired?: boolean; error?: string}> {
   const fullPayload: PushMessagePayload = {
     ...payload,
-    badge: payload.badge || '/icons/ahly-crest.png?v=6',
+    badge: payload.badge || '/icons/ahly-crest.png?v=9',
     renotify: payload.renotify ?? true,
     vibrate: payload.vibrate || [150, 80, 150],
     dir: sub.language === 'en' ? 'ltr' : 'rtl',

@@ -53,7 +53,7 @@ export function resolveTeamInfo(
   if (isAhlyHint || (/الأهلي|الاهلي/.test(name) && !/البنك/.test(name))) {
     return {
       ...TEAMS.ahly,
-      logoUrl: cleanLogo || '/icons/ahly-crest.png?v=6',
+      logoUrl: cleanLogo || '/icons/ahly-crest.png?v=9',
     };
   }
 
@@ -262,6 +262,7 @@ export interface MatchDetailApiResponse {
   events: MatchEvent[];
   highlights: MatchHighlight[];
   highlightVideo?: MatchHighlightVideo;
+  videos?: MatchHighlightVideo[];
   lineupStatus: 'official' | 'expected' | 'unavailable';
   homeFormation?: string;
   awayFormation?: string;

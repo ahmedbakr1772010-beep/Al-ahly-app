@@ -52,54 +52,6 @@ body {
   scrollbar-width: none;
 }
 
-/* ===== Al Ahly "Red Castle" Visual Identity ===== */
-.ahly-app-bg {
-  background-color: #FAF6F6;
-  background-image:
-    radial-gradient(ellipse 90% 42% at 50% -6%, rgba(193, 18, 31, 0.085) 0%, rgba(193, 18, 31, 0) 68%),
-    radial-gradient(ellipse 55% 28% at 90% 4%, rgba(196, 154, 58, 0.07) 0%, rgba(196, 154, 58, 0) 65%);
-}
-
-.dark .ahly-app-bg {
-  background-color: #0B0406;
-  background-image:
-    radial-gradient(ellipse 95% 44% at 50% -8%, rgba(193, 18, 31, 0.28) 0%, rgba(110, 10, 18, 0.12) 45%, rgba(11, 4, 6, 0) 76%),
-    radial-gradient(ellipse 50% 24% at 15% 0%, rgba(196, 154, 58, 0.09) 0%, rgba(196, 154, 58, 0) 70%),
-    repeating-linear-gradient(
-      -45deg,
-      rgba(193, 18, 31, 0.032) 0px,
-      rgba(193, 18, 31, 0.032) 1px,
-      transparent 1px,
-      transparent 22px
-    );
-}
-
-.ahly-kit-stripe {
-  background-image:
-    repeating-linear-gradient(
-      -45deg,
-      rgba(255, 255, 255, 0.035) 0px,
-      rgba(255, 255, 255, 0.035) 2px,
-      transparent 2px,
-      transparent 16px
-    );
-}
-
-.ahly-gold-line {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(196, 154, 58, 0.45) 22%,
-    rgba(193, 18, 31, 0.9) 50%,
-    rgba(196, 154, 58, 0.45) 78%,
-    transparent 100%
-  );
-}
-
-.ahly-star-glow {
-  box-shadow: 0 10px 30px -12px rgba(193, 18, 31, 0.45), 0 0 0 1px rgba(196, 154, 58, 0.25);
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

@@ -7,6 +7,7 @@ import {
   Ban,
   Calendar,
   Clock,
+  ExternalLink,
   Film,
   Info,
   Loader2,
@@ -20,6 +21,7 @@ import {
   LineupPlayer,
   MatchEvent,
   MatchEventType,
+  MatchHighlightVideo,
   MatchItem,
   NumeralSystem,
   PlayerSeasonProfile,
@@ -32,7 +34,7 @@ import {resolvePlayerProfile} from '../data/playerProfiles';
 import {ClubBadge} from './ClubBadge';
 import {PlayerModal} from './PlayerModal';
 
-export type MatchModalTab = 'details' | 'events' | 'lineup' | 'stats';
+export type MatchModalTab = 'details' | 'events' | 'videos' | 'lineup' | 'stats';
 
 const TIMELINE_ORDER: Record<MatchEventType, number> = {
   goal: 1,
@@ -176,7 +178,7 @@ const EventBadgeIcon: React.FC<{type: MatchEventType}> = ({type}) => {
   }
   if (type === 'penalty') {
     return (
-      <span className="w-7 h-7 rounded-full bg-[#C49A3A]/20 ring-1 ring-[#C49A3A]/60 flex items-center justify-center shrink-0">
+      <span className="w-7 h-7 rounded-full bg-amber-500/15 ring-1 ring-amber-500/50 flex items-center justify-center shrink-0">
         <SoccerBallIcon className="w-4.5 h-4.5" />
       </span>
     );
@@ -207,7 +209,7 @@ const EventBadgeIcon: React.FC<{type: MatchEventType}> = ({type}) => {
     return (
       <span className="relative w-7 h-7 rounded-full bg-red-500/12 flex items-center justify-center shrink-0">
         <SoccerBallIcon className="w-4 h-4 opacity-75" />
-        <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 rounded-full bg-[#DC2626] text-white text-[9px] font-black leading-none flex items-center justify-center ring-1 ring-white dark:ring-[#170A0D]">
+        <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 rounded-full bg-[#DC2626] text-white text-[9px] font-black leading-none flex items-center justify-center ring-1 ring-white dark:ring-[#17171C]">
           ✕
         </span>
       </span>
@@ -504,12 +506,12 @@ const BenchList: React.FC<{
   });
 
   return (
-    <div className="rounded-2xl border border-[#E8DADA] dark:border-[#C1121F]/22 bg-[#FCF7F7] dark:bg-[#1C0B0E] p-4 space-y-3">
+    <div className="rounded-2xl border border-[#E6E6EB] dark:border-white/[0.08] bg-[#FAFAFC] dark:bg-[#1E1E25] p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="font-display text-xs sm:text-sm font-bold text-[#1A1112] dark:text-white">
+        <h4 className="font-display text-xs sm:text-sm font-bold text-[#141418] dark:text-white">
           {isAr ? `البدلاء — ${teamName}` : `Substitutes — ${teamName}`}
         </h4>
-        <span className="text-[11px] font-semibold text-[#755F61] dark:text-[#B49A9E] tabular-nums">
+        <span className="text-[11px] font-semibold text-[#646473] dark:text-[#9E9EAE] tabular-nums">
           {formatNum(sorted.length, numerals)} {isAr ? 'لاعب' : 'players'}
         </span>
       </div>
@@ -528,10 +530,10 @@ const BenchList: React.FC<{
               type="button"
               onClick={() => onSelectPlayer?.(p)}
               key={`${p.name}-${idx}`}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 border text-start cursor-pointer hover:border-[#C49A3A]/60 hover:shadow-sm transition-all ${
+              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 border text-start cursor-pointer hover:border-[#C1121F]/55 hover:shadow-sm transition-all ${
                 entered
                   ? 'bg-emerald-500/[0.07] dark:bg-emerald-500/[0.1] border-emerald-500/30'
-                  : 'bg-white dark:bg-[#15080B] border-[#EFE3E3] dark:border-[#C1121F]/16'
+                  : 'bg-white dark:bg-[#17171C] border-[#EFEFF3] dark:border-white/[0.07]'
               }`}
             >
               <PlayerRowAvatar name={p.name} photoUrl={p.photoUrl} />
@@ -605,7 +607,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
   const [detail, setDetail] = useState<MatchDetailApiResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState(false);
-  const [playHighlightVideo, setPlayHighlightVideo] = useState(false);
+  const [playingVideoId, setPlayingVideoId] = useState<string | null>(null);
   const [selectedPlayerProfile, setSelectedPlayerProfile] = useState<PlayerSeasonProfile | null>(null);
 
   const handleOpenPlayer = (
@@ -630,7 +632,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
 
   useEffect(() => {
     setTab(initialTab);
-    setPlayHighlightVideo(false);
+    setPlayingVideoId(null);
   }, [match?.id, initialTab]);
 
   const fetchMatchDetail = (filgoalId: string, refresh: boolean, isCancelled?: () => boolean) => {
@@ -733,7 +735,38 @@ export const MatchModal: React.FC<MatchModalProps> = ({
     return formatTextDigits(raw, numerals);
   })();
   const events = normalizeChronologicalTimeline(rawEvents, isMatchFinished, language);
+  const keyHighlights = (detail?.highlights?.length ? detail.highlights : match.highlights) ?? [];
   const highlightVideo = detail?.highlightVideo ?? match.highlightVideo;
+  const matchVideos: MatchHighlightVideo[] = (() => {
+    const rawList: MatchHighlightVideo[] = [
+      ...(highlightVideo
+        ? [{...highlightVideo, category: highlightVideo.category || 'highlight'}]
+        : []),
+      ...(detail?.videos ?? match.videos ?? []),
+    ];
+    const seen = new Set<string>();
+    const out: MatchHighlightVideo[] = [];
+    for (const v of rawList) {
+      if (!v?.videoId || seen.has(v.videoId)) continue;
+      seen.add(v.videoId);
+      out.push({
+        ...v,
+        watchUrl: v.watchUrl || `https://www.youtube.com/watch?v=${v.videoId}`,
+        embeddable: v.embeddable ?? true,
+      });
+    }
+    return out;
+  })();
+  const isDomesticComp = !/أبطال|افريقيا|أفريقيا|كونفدرالية|الكونفدرالية|كأس العالم|إنتركونتيننتال|انتركونتيننتال|سوبر أفريقي|سوبر افريقي|CAF|FIFA/i.test(
+    match.competition || ''
+  );
+  const safeYoutubeUrl = (url?: string, videoId?: string): string => {
+    if (url && /^https:\/\/(www\.)?youtube\.com\//i.test(url)) return url;
+    if (videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+      return `https://www.youtube.com/watch?v=${videoId}`;
+    }
+    return 'https://www.youtube.com/';
+  };
   const stats = (detail?.stats?.length ? detail.stats : match.stats) ?? [];
   const round = detail?.round ?? match.round;
   const referee = detail?.referee ?? match.referee;
@@ -777,13 +810,13 @@ export const MatchModal: React.FC<MatchModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-2 min-h-[42px] px-4 rounded-xl bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/24 text-sm font-semibold text-[#1A1112] dark:text-white hover:border-[#C49A3A]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 min-h-[42px] px-4 rounded-xl bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] text-sm font-semibold text-[#141418] dark:text-white hover:border-[#C1121F]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <BackIcon className="w-4 h-4" />
           <span>{isRtl ? 'رجوع' : 'Back'}</span>
         </button>
 
-        <div className="text-xs font-medium text-[#6F5A5D] dark:text-[#C0A9AC] truncate text-center flex-1">
+        <div className="text-xs font-medium text-[#646473] dark:text-[#9E9EAE] truncate text-center flex-1">
           {match.competition} · {formatTextDigits(round, numerals)}
         </div>
 
@@ -791,10 +824,8 @@ export const MatchModal: React.FC<MatchModalProps> = ({
       </div>
 
       {/* Full-Width Hero Scoreboard Band — Non-reversed scores pinned inside each team column */}
-      <section className="relative rounded-2xl md:rounded-3xl overflow-hidden bg-gradient-to-br from-[#120406] via-[#3A070E] to-[#9E0C17] text-white px-5 py-7 md:px-10 md:py-10 ahly-star-glow border border-[#C49A3A]/35">
-        <div className="pointer-events-none absolute inset-0 ahly-kit-stripe" aria-hidden="true" />
-        <div className="pointer-events-none absolute top-0 inset-x-0 h-[2px] ahly-gold-line" aria-hidden="true" />
-        <div className="relative z-10 text-center text-xs font-semibold text-[#E2C275] mb-5">
+      <section className="relative rounded-2xl md:rounded-3xl overflow-hidden bg-gradient-to-br from-[#0A0A0D] via-[#1B080A] to-[#8C0D16] text-white px-5 py-7 md:px-10 md:py-10 shadow-lg border border-white/10">
+        <div className="relative z-10 text-center text-xs font-semibold text-white/80 mb-5">
           {match.competition} · {formatTextDigits(round, numerals)}
         </div>
 
@@ -814,7 +845,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
           <div className="text-center px-2 shrink-0">
             {isUpcoming ? (
               <div className="space-y-1.5">
-                <div className="font-display text-2xl md:text-3xl font-bold text-[#E2C275]">
+                <div className="font-display text-2xl md:text-3xl font-bold text-white/85">
                   {t.vs}
                 </div>
                 <div className="text-xs md:text-sm text-white/85 whitespace-nowrap">
@@ -835,7 +866,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
                 {detail?.matchStatusName &&
                   detail.matchStatusName !== detail.liveMinute &&
                   !/مباشر/.test(detail.matchStatusName) && (
-                    <div className="text-[11px] font-medium text-[#E2C275] whitespace-nowrap">
+                    <div className="text-[11px] font-medium text-white/80 whitespace-nowrap">
                       {detail.matchStatusName}
                     </div>
                   )}
@@ -844,7 +875,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
             ) : (
               <div className="space-y-1.5">
                 <div className="text-lg font-bold text-white/50">-</div>
-                <div className="text-xs font-semibold text-[#E2C275] whitespace-nowrap">
+                <div className="text-xs font-semibold text-white/85 whitespace-nowrap">
                   {t.fullTime}
                 </div>
                 <div className="text-[11px] text-white/70 whitespace-nowrap">
@@ -886,11 +917,12 @@ export const MatchModal: React.FC<MatchModalProps> = ({
         )}
       </section>
 
-      {/* 4 Dedicated Page Tabs: Details | Events & Highlights | Lineup | Stats & Ratings */}
-      <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-[#F2E9E9] dark:bg-[#230B10] border border-[#E5D4D4] dark:border-[#C1121F]/22 overflow-x-auto no-scrollbar">
+      {/* 5 Dedicated Page Tabs: Details | Events | Videos | Lineup | Stats */}
+      <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-[#EFEFF3] dark:bg-[#1E1E25] overflow-x-auto no-scrollbar">
         {[
           {id: 'details' as const, label: t.details},
-          {id: 'events' as const, label: t.eventsAndHighlights},
+          {id: 'events' as const, label: t.events},
+          {id: 'videos' as const, label: t.videos},
           {id: 'lineup' as const, label: t.lineup},
           {id: 'stats' as const, label: t.stats},
         ].map((item) => (
@@ -898,10 +930,10 @@ export const MatchModal: React.FC<MatchModalProps> = ({
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`flex-1 min-h-[42px] px-4 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`flex-1 min-h-[42px] px-3.5 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               tab === item.id
                 ? 'bg-white dark:bg-[#C1121F] text-[#C1121F] dark:text-white shadow-xs'
-                : 'text-[#6A5255] dark:text-[#C8B2B5] hover:text-[#1A1112] dark:hover:text-white'
+                : 'text-[#5A5A68] dark:text-[#B4B4C2] hover:text-[#141418] dark:hover:text-white'
             }`}
           >
             {item.label}
@@ -913,7 +945,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
       </div>
 
       {/* Page Body Card */}
-      <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 md:p-7 space-y-6 shadow-xs">
+      <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 md:p-7 space-y-6 shadow-xs">
         {detailError && match.filgoalId && (
           <div className="rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-red-900 dark:text-red-200">
             <span>
@@ -991,201 +1023,381 @@ export const MatchModal: React.FC<MatchModalProps> = ({
           </div>
         )}
 
-        {/* 2. EVENTS CHRONOLOGICALLY + FULL MATCH HIGHLIGHTS PLAYER AT THE VERY BOTTOM */}
+        {/* 2. EVENTS CHRONOLOGICALLY */}
         {tab === 'events' && (
-          <div className="space-y-8">
-            <div>
-              <h3 className="font-display text-base font-bold mb-3 text-[#141418] dark:text-white">
-                {t.events}
-              </h3>
-              {events.length === 0 ? (
-                <div className="rounded-xl bg-[#FAFAFC] dark:bg-white/[0.03] border border-[#ECECF0] dark:border-white/[0.07] p-8 text-center text-sm text-[#646473] dark:text-[#9E9EAE]">
-                  {t.noEvents}
-                </div>
-              ) : (
-                <div className="divide-y divide-[#EFEFF2] dark:divide-white/[0.06]">
-                  {events.map((ev, i) => {
-                    if (ev.type === 'half') {
-                      return (
-                        <div
-                          key={i}
-                          className="py-2.5 text-center text-xs font-bold text-[#6C6C7B] dark:text-[#A4A4B4] bg-[#F7F7FA] dark:bg-white/[0.03] rounded-lg my-2"
-                        >
-                          {ev.player}
-                        </div>
-                      );
-                    }
-
-                    const minuteText = ev.extraMinute
-                      ? `${ev.minute}+${ev.extraMinute}'`
-                      : `${ev.minute}'`;
-                    const teamName =
-                      ev.teamSide === 'home'
-                        ? match.homeTeam.name
-                        : ev.teamSide === 'away'
-                          ? match.awayTeam.name
-                          : '';
-
-                    const fallbackLabelMap: Record<MatchEventType, string> = {
-                      goal: language === 'ar' ? 'هدف' : 'Goal',
-                      penalty: language === 'ar' ? 'ركلة جزاء' : 'Penalty Goal',
-                      penalty_miss: language === 'ar' ? 'ضربة جزاء ضائعة' : 'Missed Penalty',
-                      yellow: language === 'ar' ? 'بطاقة صفراء' : 'Yellow Card',
-                      red: language === 'ar' ? 'بطاقة حمراء' : 'Red Card',
-                      sub: language === 'ar' ? 'تبديل' : 'Substitution',
-                      var_cancel: language === 'ar' ? 'هدف ملغي' : 'Disallowed Goal',
-                      var_review: language === 'ar' ? 'مراجعة الفار' : 'VAR Review',
-                      half: '',
-                    };
-                    const detailLabel = ev.detail || fallbackLabelMap[ev.type];
-
+          <div className="space-y-4">
+            <h3 className="font-display text-base font-bold mb-3 text-[#141418] dark:text-white">
+              {t.events}
+            </h3>
+            {events.length === 0 ? (
+              <div className="rounded-xl bg-[#FAFAFC] dark:bg-white/[0.03] border border-[#ECECF0] dark:border-white/[0.07] p-8 text-center text-sm text-[#646473] dark:text-[#9E9EAE]">
+                {t.noEvents}
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EFEFF2] dark:divide-white/[0.06]">
+                {events.map((ev, i) => {
+                  if (ev.type === 'half') {
                     return (
-                      <div key={i} className="py-3.5 flex items-center gap-3.5 text-sm">
-                        <span
-                          className="w-12 text-xs font-extrabold tabular-nums text-[#C1121F] shrink-0"
-                          dir="ltr"
-                        >
-                          {formatTextDigits(minuteText, numerals)}
-                        </span>
-                        <EventBadgeIcon type={ev.type} />
-                        <div className="min-w-0 flex-1">
-                          {ev.type === 'sub' ? (
-                            <div className="space-y-0.5">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenPlayer({name: ev.player}, teamName)}
-                                  className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold cursor-pointer hover:underline text-start"
-                                  title={language === 'ar' ? 'عرض أرقام اللاعب' : 'View player stats'}
-                                >
-                                  <ArrowUp className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
-                                  <span>{ev.player}</span>
-                                </button>
-                                {ev.playerOut && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenPlayer({name: ev.playerOut!}, teamName)}
-                                    className="inline-flex items-center gap-1 text-xs text-[#C1121F] dark:text-[#FF8A93] font-medium cursor-pointer hover:underline text-start"
-                                    title={language === 'ar' ? 'عرض أرقام اللاعب' : 'View player stats'}
-                                  >
-                                    <ArrowDown className="w-3.5 h-3.5 shrink-0" strokeWidth={2.75} />
-                                    <span>{ev.playerOut}</span>
-                                  </button>
-                                )}
-                              </div>
-                              <div className="text-xs text-[#6B6B7A] dark:text-[#9898A8]">
-                                {teamName}
-                                {detailLabel ? `${teamName ? ' · ' : ''}${detailLabel}` : ''}
-                              </div>
-                            </div>
-                          ) : (
-                            <>
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenPlayer({name: ev.player, photoUrl: ev.playerPhoto}, teamName)}
-                                  className="font-semibold text-[#141418] dark:text-[#F2F2F6] cursor-pointer hover:text-[#C1121F] transition-colors text-start"
-                                  title={language === 'ar' ? 'عرض أرقام اللاعب' : 'View player stats'}
-                                >
-                                  {ev.player}
-                                </button>
-                              </div>
-                              <div className="text-xs text-[#6B6B7A] dark:text-[#9898A8] mt-0.5">
-                                {teamName}
-                                {detailLabel ? `${teamName ? ' · ' : ''}${detailLabel}` : ''}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                        {ev.playerPhoto && ev.type !== 'sub' && (
-                          <PlayerRowAvatar name={ev.player} photoUrl={ev.playerPhoto} />
-                        )}
+                      <div
+                        key={i}
+                        className="py-2.5 text-center text-xs font-bold text-[#6C6C7B] dark:text-[#A4A4B4] bg-[#F7F7FA] dark:bg-white/[0.03] rounded-lg my-2"
+                      >
+                        {ev.player}
                       </div>
                     );
-                  })}
-                </div>
-              )}
-            </div>
+                  }
 
-            {!isUpcoming && (
-              <div className="pt-6 border-t border-[#ECECF0] dark:border-white/[0.08] space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-display text-base font-bold flex items-center gap-2 text-[#141418] dark:text-white">
-                    <Film className="w-4.5 h-4.5 text-[#C1121F]" />
-                    <span>
-                      {language === 'ar' ? 'هايلايتس الماتش كله' : 'Full Match Highlights'}
-                    </span>
-                  </h3>
-                  {highlightVideo?.sourceLabel && (
-                    <span className="text-[11px] font-medium text-[#6A6A79] dark:text-[#9E9EAE]">
-                      {highlightVideo.sourceLabel}
-                    </span>
-                  )}
-                </div>
+                  const minuteText = ev.extraMinute
+                    ? `${ev.minute}+${ev.extraMinute}'`
+                    : `${ev.minute}'`;
+                  const teamName =
+                    ev.teamSide === 'home'
+                      ? match.homeTeam.name
+                      : ev.teamSide === 'away'
+                        ? match.awayTeam.name
+                        : '';
 
-                {highlightVideo ? (
-                  <div className="rounded-2xl overflow-hidden bg-[#101014] border border-[#E6E6EB] dark:border-white/[0.1] shadow-xs">
-                    <div className="relative aspect-video w-full bg-black">
-                      {playHighlightVideo ? (
-                        <iframe
-                          src={`${highlightVideo.embedUrl}${
-                            highlightVideo.embedUrl.includes('?') ? '&' : '?'
-                          }autoplay=1`}
-                          title={highlightVideo.title}
-                          className="w-full h-full border-0"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                          allowFullScreen
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setPlayHighlightVideo(true)}
-                          className="group relative w-full h-full flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-[#C1121F]"
-                          aria-label={
-                            language === 'ar'
-                              ? 'تشغيل ملخص المباراة داخل التطبيق'
-                              : 'Play match highlights inside the app'
-                          }
-                        >
-                          <img
-                            src={highlightVideo.thumbnailUrl}
-                            alt={highlightVideo.title}
-                            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/20" />
-                          <span className="relative z-10 w-16 h-16 rounded-full bg-[#C1121F] group-hover:bg-[#9E0E19] text-white flex items-center justify-center shadow-2xl ring-4 ring-white/25 transition-transform duration-200 group-hover:scale-105">
-                            <Play className="w-7 h-7 fill-white ms-0.5" />
-                          </span>
-                          <span className="absolute bottom-3.5 inset-x-4 z-10 text-start text-xs font-semibold text-white/95 line-clamp-1">
-                            {language === 'ar'
-                              ? 'اضغط لتشغيل الملخص داخل التطبيق'
-                              : 'Tap to watch highlights inside the app'}
-                          </span>
-                        </button>
+                  const fallbackLabelMap: Record<MatchEventType, string> = {
+                    goal: language === 'ar' ? 'هدف' : 'Goal',
+                    penalty: language === 'ar' ? 'ركلة جزاء' : 'Penalty Goal',
+                    penalty_miss: language === 'ar' ? 'ضربة جزاء ضائعة' : 'Missed Penalty',
+                    yellow: language === 'ar' ? 'بطاقة صفراء' : 'Yellow Card',
+                    red: language === 'ar' ? 'بطاقة حمراء' : 'Red Card',
+                    sub: language === 'ar' ? 'تبديل' : 'Substitution',
+                    var_cancel: language === 'ar' ? 'هدف ملغي' : 'Disallowed Goal',
+                    var_review: language === 'ar' ? 'مراجعة الفار' : 'VAR Review',
+                    half: '',
+                  };
+                  const detailLabel = ev.detail || fallbackLabelMap[ev.type];
+
+                  return (
+                    <div key={i} className="py-3.5 flex items-center gap-3.5 text-sm">
+                      <span
+                        className="w-12 text-xs font-extrabold tabular-nums text-[#C1121F] shrink-0"
+                        dir="ltr"
+                      >
+                        {formatTextDigits(minuteText, numerals)}
+                      </span>
+                      <EventBadgeIcon type={ev.type} />
+                      <div className="min-w-0 flex-1">
+                        {ev.type === 'sub' ? (
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPlayer({name: ev.player}, teamName)}
+                                className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold cursor-pointer hover:underline text-start"
+                                title={language === 'ar' ? 'عرض أرقام اللاعب' : 'View player stats'}
+                              >
+                                <ArrowUp className="w-3.5 h-3.5 shrink-0" strokeWidth={2.5} />
+                                <span>{ev.player}</span>
+                              </button>
+                              {ev.playerOut && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenPlayer({name: ev.playerOut!}, teamName)}
+                                  className="inline-flex items-center gap-1 text-xs text-[#C1121F] dark:text-[#FF8A93] font-medium cursor-pointer hover:underline text-start"
+                                  title={language === 'ar' ? 'عرض أرقام اللاعب' : 'View player stats'}
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5 shrink-0" strokeWidth={2.75} />
+                                  <span>{ev.playerOut}</span>
+                                </button>
+                              )}
+                            </div>
+                            <div className="text-xs text-[#6B6B7A] dark:text-[#9898A8]">
+                              {teamName}
+                              {detailLabel ? `${teamName ? ' · ' : ''}${detailLabel}` : ''}
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPlayer({name: ev.player, photoUrl: ev.playerPhoto}, teamName)}
+                                className="font-semibold text-[#141418] dark:text-[#F2F2F6] cursor-pointer hover:text-[#C1121F] transition-colors text-start"
+                                title={language === 'ar' ? 'عرض أرقام اللاعب' : 'View player stats'}
+                              >
+                                {ev.player}
+                              </button>
+                            </div>
+                            <div className="text-xs text-[#6B6B7A] dark:text-[#9898A8] mt-0.5">
+                              {teamName}
+                              {detailLabel ? `${teamName ? ' · ' : ''}${detailLabel}` : ''}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                      {ev.playerPhoto && ev.type !== 'sub' && (
+                        <PlayerRowAvatar name={ev.player} photoUrl={ev.playerPhoto} />
                       )}
                     </div>
-                    <div className="px-4 py-3 bg-[#FCF7F7] dark:bg-[#1E0B0E] text-xs md:text-sm font-semibold text-[#1A1112] dark:text-[#F8F0F0] leading-snug">
-                      {formatTextDigits(highlightVideo.title, numerals)}
-                    </div>
-                  </div>
-                ) : loadingDetail ? (
-                  <div className="rounded-xl bg-[#FAFAFC] dark:bg-white/[0.03] border border-[#ECECF0] dark:border-white/[0.07] p-6 flex items-center justify-center gap-2.5 text-sm text-[#646473] dark:text-[#9E9EAE]">
-                    <Loader2 className="w-4 h-4 animate-spin text-[#C1121F]" />
-                    <span>
-                      {language === 'ar'
-                        ? 'جاري تجهيز هايلايتس المباراة...'
-                        : 'Loading full match highlights...'}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="rounded-xl bg-[#FAFAFC] dark:bg-white/[0.03] border border-[#ECECF0] dark:border-white/[0.07] p-6 text-center text-sm text-[#646473] dark:text-[#9E9EAE]">
-                    {language === 'ar'
-                      ? 'فيديو ملخص المباراة غير متاح حالياً.'
-                      : 'Match highlights video is not available yet.'}
-                  </div>
-                )}
+                  );
+                })}
               </div>
             )}
+          </div>
+        )}
+
+        {/* 3. VIDEOS — Highlights, Full Match & Official Free Watch Links */}
+        {tab === 'videos' && (
+          <div className="space-y-6">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-display text-base font-bold flex items-center gap-2 text-[#141418] dark:text-white">
+                <Film className="w-4.5 h-4.5 text-[#C1121F]" />
+                <span>{language === 'ar' ? 'فيديوهات وملخص المباراة' : 'Match Videos & Watch Links'}</span>
+              </h3>
+              <span className="text-[11px] font-medium text-[#646473] dark:text-[#9E9EAE]">
+                {isDomesticComp
+                  ? language === 'ar'
+                    ? 'كورة بلس · أون سبورت'
+                    : 'Kora Plus · ON Sport'
+                  : language === 'ar'
+                    ? 'beIN SPORTS · CAF TV'
+                    : 'beIN SPORTS · CAF TV'}
+              </span>
+            </div>
+
+            {matchVideos.length > 0 ? (
+              <div className="space-y-5">
+                {matchVideos.map((vid, idx) => {
+                  const isPlaying = playingVideoId === vid.videoId;
+                  const externalWatchUrl = safeYoutubeUrl(vid.watchUrl, vid.videoId);
+                  const categoryBadge =
+                    vid.category === 'live'
+                      ? language === 'ar' ? 'بث مباشر' : 'LIVE'
+                      : vid.category === 'full_match'
+                        ? language === 'ar' ? 'المباراة كاملة' : 'Full Match'
+                        : vid.category === 'highlight'
+                          ? language === 'ar' ? 'ملخص وأهداف' : 'Highlights'
+                          : language === 'ar' ? 'فيديو رسمي' : 'Official';
+
+                  return (
+                    <div
+                      key={vid.videoId}
+                      className="rounded-2xl overflow-hidden bg-[#101014] border border-[#E6E6EB] dark:border-white/[0.1] shadow-xs"
+                    >
+                      <div className="relative aspect-video w-full bg-black">
+                        {isPlaying && vid.embeddable !== false ? (
+                          <iframe
+                            src={`${vid.embedUrl}${vid.embedUrl.includes('?') ? '&' : '?'}autoplay=1`}
+                            title={vid.title}
+                            className="w-full h-full border-0"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                            allowFullScreen
+                          />
+                        ) : vid.embeddable !== false ? (
+                          <button
+                            type="button"
+                            onClick={() => setPlayingVideoId(vid.videoId)}
+                            className="group relative w-full h-full flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-[#C1121F]"
+                            aria-label={language === 'ar' ? 'تشغيل الفيديو داخل التطبيق' : 'Play video inside the app'}
+                          >
+                            <img
+                              src={vid.thumbnailUrl}
+                              alt={vid.title}
+                              loading={idx === 0 ? 'eager' : 'lazy'}
+                              className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/20" />
+                            <span className="absolute top-3 start-3 z-10 px-2.5 py-1 rounded-lg bg-[#C1121F] text-white text-[11px] font-bold">
+                              {categoryBadge}
+                            </span>
+                            <span className="relative z-10 w-16 h-16 rounded-full bg-[#C1121F] group-hover:bg-[#9E0E19] text-white flex items-center justify-center shadow-2xl ring-4 ring-white/25 transition-transform duration-200 group-hover:scale-105">
+                              <Play className="w-7 h-7 fill-white ms-0.5" />
+                            </span>
+                            <span className="absolute bottom-3.5 inset-x-4 z-10 text-start text-xs font-semibold text-white/95 line-clamp-1">
+                              {language === 'ar' ? 'اضغط للتشغيل داخل التطبيق' : 'Tap to play inside the app'}
+                            </span>
+                          </button>
+                        ) : (
+                          <a
+                            href={externalWatchUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="group relative w-full h-full flex items-center justify-center"
+                          >
+                            <img
+                              src={vid.thumbnailUrl}
+                              alt={vid.title}
+                              loading="lazy"
+                              className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/20" />
+                            <span className="absolute top-3 start-3 z-10 px-2.5 py-1 rounded-lg bg-[#C1121F] text-white text-[11px] font-bold">
+                              {categoryBadge}
+                            </span>
+                            <span className="relative z-10 inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#C1121F] text-white text-sm font-bold shadow-2xl">
+                              <ExternalLink className="w-4 h-4" />
+                              <span>{language === 'ar' ? 'مشاهدة على يوتيوب' : 'Watch on YouTube'}</span>
+                            </span>
+                          </a>
+                        )}
+                      </div>
+                      <div className="px-4 py-3 bg-[#FAFAFC] dark:bg-[#1E1E25] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-xs md:text-sm font-semibold text-[#141418] dark:text-[#F4F4F6] leading-snug line-clamp-2">
+                            {formatTextDigits(vid.title, numerals)}
+                          </div>
+                          {vid.sourceLabel && (
+                            <div className="text-[11px] text-[#646473] dark:text-[#9E9EAE]">
+                              {vid.sourceLabel}
+                            </div>
+                          )}
+                        </div>
+                        <a
+                          href={externalWatchUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3.5 rounded-xl bg-[#C1121F] hover:bg-[#9E0E19] text-white text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>{language === 'ar' ? 'فتح على يوتيوب' : 'Open on YouTube'}</span>
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : loadingDetail ? (
+              <div className="rounded-xl bg-[#FAFAFC] dark:bg-white/[0.03] border border-[#ECECF0] dark:border-white/[0.07] p-8 flex items-center justify-center gap-2.5 text-sm text-[#646473] dark:text-[#9E9EAE]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#C1121F]" />
+                <span>
+                  {language === 'ar'
+                    ? 'جاري جلب الفيديوهات الرسمية للمباراة تلقائياً...'
+                    : 'Fetching official match videos automatically...'}
+                </span>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[#FAFAFC] dark:bg-white/[0.03] border border-[#ECECF0] dark:border-white/[0.07] p-6 text-center space-y-2">
+                <div className="font-display text-sm font-bold text-[#141418] dark:text-white">
+                  {language === 'ar'
+                    ? 'لا توجد روابط فيديو رسمية متاحة للمباراة حالياً'
+                    : 'No official video links available for this match yet'}
+                </div>
+                <p className="text-xs text-[#646473] dark:text-[#9E9EAE] max-w-md mx-auto leading-relaxed">
+                  {language === 'ar'
+                    ? isDomesticComp
+                      ? 'سيتم إضافة رابط مشاهدة المباراة أو الملخص تلقائياً فور توفره على قناة كورة بلس أو أون سبورت الرسمية على يوتيوب.'
+                      : 'سيتم إضافة رابط الملخص أو البث المجاني الرسمي تلقائياً فور توفره على قناة beIN SPORTS أو CAF TV على يوتيوب.'
+                    : isDomesticComp
+                      ? 'Official Kora Plus / ON Sport YouTube links will appear here automatically once published.'
+                      : 'Official free beIN SPORTS / CAF TV YouTube links will appear here automatically once published.'}
+                </p>
+              </div>
+            )}
+
+            {/* Key Match Highlights / Moments (أبرز اللقطات) */}
+            {keyHighlights.length > 0 && (
+              <div className="pt-4 border-t border-[#ECECF0] dark:border-white/[0.08] space-y-3">
+                <h4 className="font-display text-sm font-bold text-[#141418] dark:text-white">
+                  {language === 'ar' ? 'أبرز اللقطات والهايلايتس' : 'Key Highlights'}
+                </h4>
+                <div className="divide-y divide-[#EFEFF2] dark:divide-white/[0.06] rounded-xl bg-[#FAFAFC] dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.08] px-3.5">
+                  {keyHighlights.map((hl) => (
+                    <div key={hl.id} className="py-3 flex items-center gap-3 text-sm">
+                      <span
+                        className="w-12 text-xs font-extrabold tabular-nums text-[#C1121F] shrink-0"
+                        dir="ltr"
+                      >
+                        {formatTextDigits(hl.minute, numerals)}
+                      </span>
+                      <EventBadgeIcon type={hl.type} />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-xs sm:text-sm text-[#141418] dark:text-[#F4F4F6] truncate">
+                          {formatTextDigits(hl.title, numerals)}
+                        </div>
+                        {hl.description && (
+                          <div className="text-[11px] text-[#646473] dark:text-[#9E9EAE] truncate mt-0.5">
+                            {formatTextDigits(hl.description, numerals)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Official Free YouTube Channels Shortcut */}
+            <div className="pt-4 border-t border-[#ECECF0] dark:border-white/[0.08] space-y-2.5">
+              <div className="text-xs font-semibold text-[#646473] dark:text-[#9E9EAE]">
+                {language === 'ar' ? 'القنوات الرسمية المجانية على يوتيوب' : 'Official Free YouTube Channels'}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {isDomesticComp ? (
+                  <>
+                    <a
+                      href={`https://www.youtube.com/@KoraPlusOfficial/streams`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#FAFAFC] dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/60 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#141418] dark:text-white truncate">
+                          {language === 'ar' ? 'كورة بلس · البث المباشر الرسمي' : 'Kora Plus · Official Live'}
+                        </div>
+                        <div className="text-[11px] text-[#646473] dark:text-[#9E9EAE] truncate">
+                          {language === 'ar' ? 'البطولات المحلية على يوتيوب' : 'Domestic matches on YouTube'}
+                        </div>
+                      </div>
+                      <ExternalLink className="w-4 h-4 text-[#C1121F] shrink-0" />
+                    </a>
+                    <a
+                      href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`كورة بلس ${match.homeTeam.name} ${match.awayTeam.name}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#FAFAFC] dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/60 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#141418] dark:text-white truncate">
+                          {language === 'ar' ? 'بحث تلقائي عن الماتش في يوتيوب' : 'Search Match on YouTube'}
+                        </div>
+                        <div className="text-[11px] text-[#646473] dark:text-[#9E9EAE] truncate">
+                          {match.homeTeam.name} × {match.awayTeam.name}
+                        </div>
+                      </div>
+                      <ExternalLink className="w-4 h-4 text-[#C1121F] shrink-0" />
+                    </a>
+                  </>
+                ) : (
+                  <>
+                    <a
+                      href="https://www.youtube.com/@beINSPORTS/streams"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#FAFAFC] dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/60 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#141418] dark:text-white truncate">
+                          {language === 'ar' ? 'beIN SPORTS · البث المجاني الرسمي' : 'beIN SPORTS · Official YouTube'}
+                        </div>
+                        <div className="text-[11px] text-[#646473] dark:text-[#9E9EAE] truncate">
+                          {language === 'ar' ? 'مقاطع وبث مجاني على يوتيوب' : 'Official free streams & clips'}
+                        </div>
+                      </div>
+                      <ExternalLink className="w-4 h-4 text-[#C1121F] shrink-0" />
+                    </a>
+                    <a
+                      href="https://www.youtube.com/@CAF_Online"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#FAFAFC] dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/60 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#141418] dark:text-white truncate">
+                          {language === 'ar' ? 'CAF TV · القناة الرسمية' : 'CAF TV · Official Channel'}
+                        </div>
+                        <div className="text-[11px] text-[#646473] dark:text-[#9E9EAE] truncate">
+                          {language === 'ar' ? 'ملخصات البطولات الأفريقية' : 'African competitions highlights'}
+                        </div>
+                      </div>
+                      <ExternalLink className="w-4 h-4 text-[#C1121F] shrink-0" />
+                    </a>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
         )}
 

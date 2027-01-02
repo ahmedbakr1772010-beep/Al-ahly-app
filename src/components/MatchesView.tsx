@@ -65,14 +65,14 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
           {t.matchesTitle}
         </h1>
 
-        <div className="inline-flex p-1 bg-[#F2E9E9] dark:bg-[#230B10] border border-[#E5D4D4] dark:border-[#C1121F]/22 rounded-xl w-full md:w-auto">
+        <div className="inline-flex p-1 bg-[#EFEFF3] dark:bg-[#1E1E25] rounded-xl w-full md:w-auto">
           <button
             type="button"
             onClick={() => setStatusTab('upcoming')}
             className={`flex-1 md:flex-initial min-h-[40px] px-5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               statusTab === 'upcoming'
                 ? 'bg-white dark:bg-[#C1121F] text-[#C1121F] dark:text-white shadow-xs'
-                : 'text-[#6A5255] dark:text-[#C8B2B5] hover:text-[#1A1112] dark:hover:text-white'
+                : 'text-[#5A5A68] dark:text-[#B4B4C2] hover:text-[#141418] dark:hover:text-white'
             }`}
           >
             {t.upcoming}
@@ -83,7 +83,7 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
             className={`flex-1 md:flex-initial min-h-[40px] px-5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               statusTab === 'finished'
                 ? 'bg-white dark:bg-[#C1121F] text-[#C1121F] dark:text-white shadow-xs'
-                : 'text-[#6A5255] dark:text-[#C8B2B5] hover:text-[#1A1112] dark:hover:text-white'
+                : 'text-[#5A5A68] dark:text-[#B4B4C2] hover:text-[#141418] dark:hover:text-white'
             }`}
           >
             {t.finished}
@@ -105,7 +105,7 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
       )}
 
       {filtered.length === 0 ? (
-        <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-10 text-center">
+        <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-10 text-center">
           <p className="font-display font-bold text-base text-[#141418] dark:text-white">
             {language === 'ar' ? 'لا توجد مباريات حالياً' : 'No matches found'}
           </p>
@@ -139,10 +139,10 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
                     onSelectMatch(match);
                   }
                 }}
-                className={`group relative overflow-hidden bg-white dark:bg-[#170A0D] border rounded-2xl p-5 flex flex-col gap-4 cursor-pointer transition-colors ${
+                className={`group bg-white dark:bg-[#17171C] border rounded-2xl p-5 flex flex-col gap-4 cursor-pointer transition-colors ${
                   isLive
-                    ? 'border-[#C49A3A]/70 ring-1 ring-[#C1121F]/35 dark:bg-gradient-to-br dark:from-[#2B080D] dark:to-[#170A0D] ahly-kit-stripe'
-                    : 'border-[#E8DADA] dark:border-[#C1121F]/22 hover:border-[#C49A3A]/60 dark:hover:bg-[#200B10]'
+                    ? 'border-[#C1121F] ring-1 ring-[#C1121F]/30'
+                    : 'border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/55'
                 }`}
               >
                 {/* ONLY: Competition + Day/Date + Time OR Live Minute */}

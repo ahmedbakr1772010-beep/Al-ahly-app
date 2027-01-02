@@ -14,7 +14,7 @@ const STAR_POSITIONS = [
   {cx: 31, cy: 6.8, s: 0.72},
 ];
 
-const AHLY_REAL_LOGO_URL = '/icons/ahly-crest.png?v=6';
+const AHLY_REAL_LOGO_URL = '/icons/ahly-crest.png?v=9';
 
 const AhlyFallbackSvg: React.FC<AhlyEmblemProps> = ({className = '', size = 36}) => (
   <svg

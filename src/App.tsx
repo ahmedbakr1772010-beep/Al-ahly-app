@@ -96,8 +96,8 @@ function getDayOfYear(date: Date): number {
   return Math.floor(diff / (1000 * 60 * 60 * 24));
 }
 
-const AHLY_CREST_ICON = '/icons/ahly-crest.png?v=6';
-const AHLY_BADGE_ICON = '/icons/ahly-crest.png?v=6';
+const AHLY_CREST_ICON = '/icons/ahly-crest.png?v=9';
+const AHLY_BADGE_ICON = '/icons/ahly-crest.png?v=9';
 const EMPTY_NOTIFICATION_ICON = '/icons/empty-192.png?v=1';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -320,8 +320,8 @@ export default function App() {
   // Sync dark mode, lang, dir, theme-color & document background
   useEffect(() => {
     const isDark = settings.theme === 'dark';
-    const bg = isDark ? '#0B0406' : '#FAF6F6';
-    const barBg = isDark ? '#26060A' : '#FFFFFF';
+    const bg = isDark ? '#000000' : '#FFFFFF';
+    const barBg = isDark ? '#000000' : '#FFFFFF';
     document.documentElement.classList.toggle('dark', isDark);
     document.documentElement.style.backgroundColor = bg;
     const themeMeta = document.querySelector('meta[name="theme-color"]');
@@ -590,6 +590,7 @@ export default function App() {
               stats: m.stats?.length ? m.stats : pm.stats,
               highlights: m.highlights?.length ? m.highlights : pm.highlights,
               highlightVideo: m.highlightVideo ?? pm.highlightVideo,
+              videos: m.videos?.length ? m.videos : pm.videos,
               lineupStatus:
                 m.lineupStatus && m.lineupStatus !== 'unavailable'
                   ? m.lineupStatus
@@ -1162,6 +1163,7 @@ export default function App() {
         stats: detail.stats && detail.stats.length > 0 ? detail.stats : prev.stats,
         highlights: detail.highlights.length > 0 ? detail.highlights : prev.highlights,
         highlightVideo: detail.highlightVideo ?? prev.highlightVideo,
+        videos: detail.videos && detail.videos.length > 0 ? detail.videos : prev.videos,
       };
     };
 
@@ -1922,7 +1924,7 @@ export default function App() {
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className="min-h-dvh ahly-app-bg text-[#1A1112] dark:text-[#F8F2F2] flex flex-col overscroll-y-none"
+      className="min-h-dvh bg-[#F6F6F7] text-[#141418] dark:bg-[#000000] dark:text-[#F4F4F6] flex flex-col overscroll-y-none"
     >
       {/* Pull-to-refresh Indicator */}
       {(pullDistance > 0 || isPullRefreshing) && (
@@ -1930,7 +1932,7 @@ export default function App() {
           className="fixed top-[58px] md:top-[74px] inset-x-0 z-40 flex justify-center pointer-events-none transition-transform duration-150"
           style={{transform: `translateY(${Math.min(pullDistance, 64)}px)`}}
         >
-          <div className="w-10 h-10 rounded-full bg-white dark:bg-[#220B0F] border border-[#E6D5D5] dark:border-[#C49A3A]/35 shadow-lg flex items-center justify-center text-[#C1121F]">
+          <div className="w-10 h-10 rounded-full bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.1] shadow-lg flex items-center justify-center text-[#C1121F]">
             <RefreshCw
               className={`w-5 h-5 transition-transform ${
                 isPullRefreshing ? 'animate-spin' : ''
@@ -1947,7 +1949,7 @@ export default function App() {
 
 
       {/* Top Header */}
-      <header className="sticky top-0 z-30 pt-safe bg-white/95 dark:bg-gradient-to-b dark:from-[#3D070E]/96 dark:to-[#1A0508]/96 backdrop-blur-md">
+      <header className="sticky top-0 z-30 pt-safe bg-white dark:bg-[#121216] border-b border-[#E5E5EB] dark:border-white/[0.08]">
         <div className="max-w-7xl mx-auto h-[52px] md:h-[68px] px-4 md:px-6 flex items-center justify-between gap-8">
           <button
             type="button"
@@ -1973,13 +1975,13 @@ export default function App() {
                   onClick={() => navigate(item.id)}
                   className={`relative py-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
-                      ? 'text-[#C1121F] dark:text-[#E2C275]'
-                      : 'text-[#5A4648] dark:text-[#D5C3C5] hover:text-[#1A1112] dark:hover:text-white'
+                      ? 'text-[#C1121F]'
+                      : 'text-[#52525E] dark:text-[#B0B0BE] hover:text-[#141418] dark:hover:text-white'
                   }`}
                 >
                   {item.label}
                   {active && (
-                    <span className="absolute inset-x-0 -bottom-[20px] h-[2px] bg-gradient-to-r from-[#C1121F] via-[#E2C275] to-[#C1121F]" />
+                    <span className="absolute inset-x-0 -bottom-[20px] h-[2px] bg-[#C1121F]" />
                   )}
                 </button>
               );
@@ -1990,7 +1992,7 @@ export default function App() {
             <button
               type="button"
               onClick={openSavedInMore}
-              className="hidden md:inline-flex items-center gap-2 min-h-[40px] px-4 rounded-xl bg-gradient-to-l from-[#C1121F] to-[#980C17] hover:from-[#D01725] hover:to-[#A60D19] text-white border border-[#C49A3A]/35 text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+              className="hidden md:inline-flex items-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#C1121F] hover:bg-[#9E0E19] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Bookmark className="w-3.5 h-3.5" />
               <span>{t.saved}</span>
@@ -1998,14 +2000,13 @@ export default function App() {
             <button
               type="button"
               onClick={openSavedInMore}
-              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#4A3235] dark:text-[#F0E2E3] hover:bg-[#C1121F]/10 dark:hover:bg-white/[0.08] cursor-pointer"
+              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#3E3E4A] dark:text-[#EAEAEF] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] cursor-pointer"
               aria-label={t.saved}
             >
               <Bookmark className="w-5 h-5" />
             </button>
           </div>
         </div>
-        <div className="h-[1.5px] w-full ahly-gold-line" aria-hidden="true" />
       </header>
 
       {/* Main Content — Dedicated full-page reader for Match Center or Article/Story */}
@@ -2220,15 +2221,14 @@ export default function App() {
       </main>
 
       {/* Quiet Desktop Footer */}
-      <footer className="hidden md:block bg-white/85 dark:bg-[#130608]/95">
-        <div className="h-[1px] w-full ahly-gold-line opacity-60" aria-hidden="true" />
-        <div className="max-w-7xl mx-auto px-6 py-6 flex items-center justify-between gap-4 text-xs text-[#6F5C5E] dark:text-[#B59EA1]">
+      <footer className="hidden md:block bg-white dark:bg-[#111115] border-t border-[#E6E6EB] dark:border-white/[0.08]">
+        <div className="max-w-7xl mx-auto px-6 py-6 flex items-center justify-between gap-4 text-xs text-[#646473] dark:text-[#9C9CAA]">
           <span>{t.footerNote}</span>
           <div className="flex items-center gap-5">
             <button
               type="button"
               onClick={openStoriesInMore}
-              className="hover:text-[#C1121F] dark:hover:text-[#E2C275] transition-colors cursor-pointer"
+              className="hover:text-[#C1121F] transition-colors cursor-pointer"
             >
               {t.storiesTitle}
             </button>
@@ -2242,7 +2242,7 @@ export default function App() {
                 setMoreSection('settings');
                 window.scrollTo({top: 0, behavior: 'smooth'});
               }}
-              className="hover:text-[#C1121F] dark:hover:text-[#E2C275] transition-colors cursor-pointer"
+              className="hover:text-[#C1121F] transition-colors cursor-pointer"
             >
               {t.settingsTitle}
             </button>
@@ -2252,40 +2252,75 @@ export default function App() {
 
       {/* Mobile Bottom Tab Bar */}
       <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-gradient-to-t dark:from-[#150407]/98 dark:to-[#29070C]/95 backdrop-blur-md pb-safe"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white dark:bg-[#000000] border-t border-black/[0.08] dark:border-white/[0.12] pb-safe"
         aria-label={t.brand}
       >
-        <div className="h-[1.5px] w-full ahly-gold-line" aria-hidden="true" />
-        <div className="grid grid-cols-6 h-[62px] items-center px-0.5">
+        <div className="grid grid-cols-6 h-[64px] items-center px-1">
           {navItems.map((item) => {
-            const Icon = item.icon;
             const active = activeTab === item.id;
+            const renderTabIcon = (id: NavTab) => {
+              switch (id) {
+                case 'home':
+                  return (
+                    <svg viewBox="0 0 24 24" className="w-[22px] h-[22px]" fill="currentColor" aria-hidden="true">
+                      <path d="M12 3.2L3 10.6h2.6V20h5.1v-5.6h2.6V20h5.1v-9.4H21L12 3.2z" />
+                    </svg>
+                  );
+                case 'news':
+                  return (
+                    <svg viewBox="0 0 24 24" className="w-[21px] h-[21px]" fill="currentColor" aria-hidden="true">
+                      <path d="M4 4l1.5 1.4L7 4l1.5 1.4L10 4l1.5 1.4L13 4l1.5 1.4L16 4l1.5 1.4L19 4v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4zm3 5v2h10V9H7zm0 4v2h6v-2H7zm0 3v1.5h10V16H7z" />
+                    </svg>
+                  );
+                case 'matches':
+                  return (
+                    <svg viewBox="0 0 24 24" className="w-[20px] h-[20px]" fill="currentColor" aria-hidden="true">
+                      <path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2zm-2 8v9h14v-9H5zm2 2h2v2H7v-2zm4 0h2v2h-2v-2zm4 0h2v2h-2v-2zm-8 4h2v2H7v-2zm4 0h2v2h-2v-2zm4 0h2v2h-2v-2z" />
+                    </svg>
+                  );
+                case 'standings':
+                  return (
+                    <svg viewBox="0 0 24 24" className="w-[22px] h-[22px]" fill="currentColor" aria-hidden="true">
+                      <path d="M3 5h2.2v1.6H4v1h1.2v.8H3v1h3.2V4H3v1zm0 5.5h3.2v1H4.4l1.8 2v1H3v-1h1.8l-1.8-2v-1zm0 6h2.2v1H3.6v1h1.6v1H3v1h3.2v-5H3v1zM8.5 6h12v2h-12V6zm0 5h12v2h-12v-2zm0 5h12v2h-12v-2z" />
+                    </svg>
+                  );
+                case 'stats':
+                  return (
+                    <svg viewBox="0 0 24 24" className="w-[22px] h-[22px]" fill="currentColor" aria-hidden="true">
+                      <path d="M4 11h4v9H4v-9zm6-7h4v16h-4V4zm6 4h4v12h-4V8z" />
+                    </svg>
+                  );
+                case 'more':
+                  return (
+                    <svg viewBox="0 0 24 24" className="w-[22px] h-[22px]" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true">
+                      <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />
+                    </svg>
+                  );
+              }
+            };
+
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => navigate(item.id)}
-                className={`relative h-full min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  active ? 'text-[#C1121F] dark:text-[#FF8C94]' : 'text-[#735E60] dark:text-[#B49A9D]'
-                }`}
+                className="relative h-full min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer"
                 aria-current={active ? 'page' : undefined}
               >
-                {active && (
-                  <span
-                    className="absolute top-0 inset-x-2.5 h-[2.5px] rounded-b-full bg-gradient-to-r from-[#C1121F] via-[#E2C275] to-[#C1121F]"
-                    aria-hidden="true"
-                  />
-                )}
                 <span
-                  className={`flex items-center justify-center w-9 h-6 rounded-lg transition-colors ${
-                    active ? 'bg-[#C1121F]/12 dark:bg-[#C1121F]/28' : ''
+                  className={`flex items-center justify-center w-[54px] h-[30px] rounded-full transition-colors ${
+                    active
+                      ? 'bg-[#CE0B2A] text-white'
+                      : 'text-[#66666E] dark:text-[#96969C]'
                   }`}
                 >
-                  <Icon className="w-[18px] h-[18px]" />
+                  {renderTabIcon(item.id)}
                 </span>
                 <span
-                  className={`text-[10.5px] sm:text-[11px] leading-none whitespace-nowrap ${
-                    active ? 'font-bold dark:text-[#FCEEE0]' : 'font-medium'
+                  className={`text-[10.5px] leading-none whitespace-nowrap ${
+                    active
+                      ? 'font-bold text-[#CE0B2A]'
+                      : 'font-medium text-[#66666E] dark:text-[#96969C]'
                   }`}
                 >
                   {item.label}

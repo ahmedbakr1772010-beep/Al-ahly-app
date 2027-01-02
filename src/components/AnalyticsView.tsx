@@ -459,7 +459,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
   if (overall.played === 0) {
     return (
-      <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-8 text-center text-sm text-[#646473] dark:text-[#9E9EAE]">
+      <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-8 text-center text-sm text-[#646473] dark:text-[#9E9EAE]">
         {isRtl
           ? 'لا توجد مباريات منتهية كافية لحساب الإحصائيات حالياً.'
           : 'Not enough finished matches to compute season analytics yet.'}
@@ -471,14 +471,14 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     <div className="space-y-5">
       {/* Scope Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex p-1 rounded-xl bg-[#F2E9E9] dark:bg-[#230B10] border border-[#E5D4D4] dark:border-[#C1121F]/22">
+        <div className="inline-flex p-1 rounded-xl bg-[#EFEFF3] dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.08]">
           <button
             type="button"
             onClick={() => setScope('official')}
             className={`min-h-[36px] px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               scope === 'official'
                 ? 'bg-white dark:bg-[#C1121F] text-[#C1121F] dark:text-white shadow-sm'
-                : 'text-[#6A5255] dark:text-[#C8B2B5] hover:text-[#1A1112] dark:hover:text-white'
+                : 'text-[#5A5A68] dark:text-[#B4B4C2] hover:text-[#141418] dark:hover:text-white'
             }`}
           >
             {isRtl ? 'البطولات الرسمية' : 'Official Only'}
@@ -489,7 +489,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             className={`min-h-[36px] px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               scope === 'all'
                 ? 'bg-white dark:bg-[#C1121F] text-[#C1121F] dark:text-white shadow-sm'
-                : 'text-[#6A5255] dark:text-[#C8B2B5] hover:text-[#1A1112] dark:hover:text-white'
+                : 'text-[#5A5A68] dark:text-[#B4B4C2] hover:text-[#141418] dark:hover:text-white'
             }`}
           >
             {isRtl ? 'الكل (مع الوديات)' : 'All (incl. Friendlies)'}
@@ -504,12 +504,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       </div>
 
       {/* 1. HERO SEASON RECORD */}
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#120406] via-[#3A070E] to-[#9E0C17] border border-[#C49A3A]/35 ahly-star-glow text-white p-5 md:p-6">
-        <div className="pointer-events-none absolute inset-0 ahly-kit-stripe" aria-hidden="true" />
-        <div className="pointer-events-none absolute top-0 inset-x-0 h-[2px] ahly-gold-line" aria-hidden="true" />
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0A0A0D] via-[#1B080A] to-[#8C0D16] border border-white/10 shadow-lg text-white p-5 md:p-6">
         <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="text-[11px] font-semibold tracking-wide text-[#E2C275]">
+            <div className="text-[11px] font-semibold tracking-wide text-white/85">
               {isRtl ? 'ملخص الأداء الكامل' : 'SEASON SNAPSHOT'}
             </div>
             <h2 className="font-display text-xl md:text-2xl font-extrabold mt-0.5 tabular-nums">
@@ -521,7 +519,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
           <div className="flex items-center gap-4">
             <div className="text-end">
-              <div className="font-display text-2xl md:text-3xl font-extrabold tabular-nums text-[#E2C275]">
+              <div className="font-display text-2xl md:text-3xl font-extrabold tabular-nums text-white/85">
                 {fmtDec(overall.ppg)}
               </div>
               <div className="text-[11px] text-white/65">
@@ -597,7 +595,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             <div className="text-[11px] text-white/60">
               {isRtl ? 'فارق الأهداف' : 'Goal Difference'}
             </div>
-            <div className="font-display text-2xl font-extrabold tabular-nums mt-0.5 text-[#E2C275]">
+            <div className="font-display text-2xl font-extrabold tabular-nums mt-0.5 text-white/85">
               {overall.gd > 0 ? `+${fmt(overall.gd)}` : fmt(overall.gd)}
             </div>
           </div>
@@ -666,7 +664,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   <span
                     className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
                       item.rank === 1
-                        ? 'bg-[#E2C275]/20 text-[#9B7212] dark:text-[#E2C275]'
+                        ? 'bg-[#C1121F]/12 text-[#C1121F] dark:text-[#FF8A93]'
                         : item.rank <= 3
                           ? 'bg-[#0F7A4D]/12 text-[#0F7A4D] dark:text-[#4ED598]'
                           : 'bg-[#F2F2F6] dark:bg-white/[0.07] text-[#6B6B7A] dark:text-[#A4A4B4]'
@@ -693,7 +691,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         );
 
         return (
-          <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 space-y-5">
+          <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Gauge className="w-4 h-4 text-[#C1121F]" />
@@ -911,7 +909,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
             {/* Deep Tactical Analyst Breakdown (3 columns) */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
-              <div className="rounded-xl border border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7] dark:bg-[#200B0F] p-4">
+              <div className="rounded-xl border border-[#EFEFF3] dark:border-white/[0.07] bg-[#FAFAFC] dark:bg-[#1E1E25] p-4">
                 <h4 className="font-display text-xs font-extrabold text-[#C1121F] mb-2">
                   {isRtl ? 'الهجوم وصناعة الفرص' : 'Attack & Chance Creation'}
                 </h4>
@@ -924,8 +922,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 {renderMetricRow('penalty_won_team', 'ركلات جزاء محتسبة', 'Penalties Awarded')}
               </div>
 
-              <div className="rounded-xl border border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7] dark:bg-[#200B0F] p-4">
-                <h4 className="font-display text-xs font-extrabold text-[#B88A1F] dark:text-[#E2C275] mb-2">
+              <div className="rounded-xl border border-[#EFEFF3] dark:border-white/[0.07] bg-[#FAFAFC] dark:bg-[#1E1E25] p-4">
+                <h4 className="font-display text-xs font-extrabold text-[#C1121F] dark:text-[#FF8A93] mb-2">
                   {isRtl ? 'التمرير والبناء والتحكم' : 'Passing & Build-Up'}
                 </h4>
                 {renderMetricRow('possession_percentage_team', 'متوسط الاستحواذ', 'Avg Possession', '%')}
@@ -936,7 +934,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 {renderMetricRow('clean_sheet_team', 'شباك نظيفة', 'Clean Sheets')}
               </div>
 
-              <div className="rounded-xl border border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7] dark:bg-[#200B0F] p-4">
+              <div className="rounded-xl border border-[#EFEFF3] dark:border-white/[0.07] bg-[#FAFAFC] dark:bg-[#1E1E25] p-4">
                 <h4 className="font-display text-xs font-extrabold text-[#0F7A4D] dark:text-[#4ED598] mb-2">
                   {isRtl ? 'الدفاع والضغط والانضباط' : 'Defense, Pressing & Discipline'}
                 </h4>
@@ -956,7 +954,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       })()}
 
       {/* 2. ATTACK & DEFENSE EFFICIENCY */}
-      <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 space-y-4">
+      <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Target className="w-4 h-4 text-[#C1121F]" />
@@ -1060,7 +1058,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       </section>
 
       {/* 3. HOME VS AWAY SPLITS */}
-      <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 space-y-4">
+      <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
         <div className="flex items-center gap-2">
           <TrendingUp className="w-4 h-4 text-[#C1121F]" />
           <h3 className="font-display text-base font-bold text-[#141418] dark:text-white">
@@ -1075,7 +1073,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           ].map(({title, icon: Icon, data}) => (
             <div
               key={title}
-              className="rounded-xl border border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7] dark:bg-[#200B0F] p-4 space-y-3"
+              className="rounded-xl border border-[#EFEFF3] dark:border-white/[0.07] bg-[#FAFAFC] dark:bg-[#1E1E25] p-4 space-y-3"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1092,7 +1090,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
-                <div className="rounded-lg bg-white dark:bg-[#15080B] py-2 border border-[#EFE3E3] dark:border-[#C1121F]/16">
+                <div className="rounded-lg bg-white dark:bg-[#17171C] py-2 border border-[#EFEFF3] dark:border-white/[0.07]">
                   <div className="text-sm font-extrabold text-[#141418] dark:text-white">
                     {fmt(data.won)}-{fmt(data.drawn)}-{fmt(data.lost)}
                   </div>
@@ -1100,7 +1098,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     {isRtl ? 'ف-ت-خ' : 'W-D-L'}
                   </div>
                 </div>
-                <div className="rounded-lg bg-white dark:bg-[#15080B] py-2 border border-[#EFE3E3] dark:border-[#C1121F]/16">
+                <div className="rounded-lg bg-white dark:bg-[#17171C] py-2 border border-[#EFEFF3] dark:border-white/[0.07]">
                   <div className="text-sm font-extrabold text-[#0F7A4D] dark:text-[#4ED598]">
                     {fmtPct(data.winPct)}
                   </div>
@@ -1108,8 +1106,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     {isRtl ? 'نسبة الفوز' : 'Win %'}
                   </div>
                 </div>
-                <div className="rounded-lg bg-white dark:bg-[#15080B] py-2 border border-[#EFE3E3] dark:border-[#C1121F]/16">
-                  <div className="text-sm font-extrabold text-[#B88A1F] dark:text-[#E2C275]">
+                <div className="rounded-lg bg-white dark:bg-[#17171C] py-2 border border-[#EFEFF3] dark:border-white/[0.07]">
+                  <div className="text-sm font-extrabold text-[#C1121F] dark:text-[#FF8A93]">
                     {fmtDec(data.ppg)}
                   </div>
                   <div className="text-[10px] text-[#707080] dark:text-[#9E9EAE]">
@@ -1137,7 +1135,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       </section>
 
       {/* 4. FORM, STREAKS & EXTREMES */}
-      <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 space-y-5">
+      <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Flame className="w-4 h-4 text-[#C1121F]" />
@@ -1257,7 +1255,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       </section>
 
       {/* 5. COMPETITION BREAKDOWN */}
-      <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 space-y-4">
+      <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Trophy className="w-4 h-4 text-[#C1121F]" />
           <h3 className="font-display text-base font-bold text-[#141418] dark:text-white">
@@ -1282,7 +1280,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   <span className="text-[#505060] dark:text-[#C5C5D2]">
                     {fmt(stats.gf)}:{fmt(stats.ga)}
                   </span>
-                  <span className="font-extrabold text-[#B88A1F] dark:text-[#E2C275]">
+                  <span className="font-extrabold text-[#C1121F] dark:text-[#FF8A93]">
                     {fmtDec(stats.ppg)} {isRtl ? 'ن/م' : 'PPG'}
                   </span>
                 </div>
@@ -1328,7 +1326,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
       {/* 6. SCORELINES & MARGINS */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 space-y-4">
+        <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
           <div className="flex items-center gap-2">
             <Activity className="w-4 h-4 text-[#C1121F]" />
             <h3 className="font-display text-base font-bold text-[#141418] dark:text-white">
@@ -1361,7 +1359,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
         </section>
 
-        <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 space-y-4">
+        <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 space-y-4">
           <div className="flex items-center gap-2">
             <Shield className="w-4 h-4 text-[#C1121F]" />
             <h3 className="font-display text-base font-bold text-[#141418] dark:text-white">
@@ -1392,7 +1390,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       {/* 7. SQUAD LEADERS: SCORERS, ASSISTS, MINUTES */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Top Scorers */}
-        <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 space-y-3.5">
+        <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Award className="w-4 h-4 text-[#C1121F]" />
@@ -1438,10 +1436,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         </div>
 
         {/* Assists Leaders (YallaKora Live) */}
-        <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 space-y-3.5">
+        <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#B88A1F] dark:text-[#E2C275]" />
+              <Sparkles className="w-4 h-4 text-[#C1121F] dark:text-[#FF8A93]" />
               <h3 className="font-display text-sm font-bold text-[#141418] dark:text-white">
                 {isRtl ? 'صانعو الأهداف' : 'Top Assists'}
               </h3>
@@ -1478,7 +1476,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         </div>
 
         {/* Minutes Played (YallaKora Live) */}
-        <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 space-y-3.5">
+        <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-[#0F7A4D]" />
@@ -1535,11 +1533,11 @@ const MetricTile: React.FC<MetricTileProps> = ({label, value, sub, accent}) => {
       : accent === 'red'
       ? 'text-[#C1121F] dark:text-[#FF8A93]'
       : accent === 'gold'
-      ? 'text-[#B88A1F] dark:text-[#E2C275]'
+      ? 'text-[#C1121F] dark:text-[#FF8A93]'
       : 'text-[#141418] dark:text-white';
 
   return (
-    <div className="rounded-xl border border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7] dark:bg-[#200B0F] p-3.5">
+    <div className="rounded-xl border border-[#EFEFF3] dark:border-white/[0.07] bg-[#FAFAFC] dark:bg-[#1E1E25] p-3.5">
       <div className="text-[11px] font-medium text-[#646473] dark:text-[#9E9EAE] truncate">
         {label}
       </div>
@@ -1567,9 +1565,9 @@ const ExtremeCard: React.FC<{
       ? 'text-[#0F7A4D] dark:text-[#4ED598]'
       : tone === 'red'
       ? 'text-[#C1121F] dark:text-[#FF8A93]'
-      : 'text-[#B88A1F] dark:text-[#E2C275]';
+      : 'text-[#C1121F] dark:text-[#FF8A93]';
   return (
-    <div className="rounded-xl border border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7] dark:bg-[#200B0F] p-3.5 space-y-1">
+    <div className="rounded-xl border border-[#EFEFF3] dark:border-white/[0.07] bg-[#FAFAFC] dark:bg-[#1E1E25] p-3.5 space-y-1">
       <div className="text-[11px] font-semibold text-[#646473] dark:text-[#9E9EAE]">{label}</div>
       <div className={`font-display text-xl font-extrabold tabular-nums ${toneCls}`}>{score}</div>
       <div className="text-xs font-bold text-[#141418] dark:text-white truncate">{opponent}</div>

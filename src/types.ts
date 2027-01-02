@@ -88,8 +88,12 @@ export interface MatchHighlightVideo {
   videoId: string;
   title: string;
   embedUrl: string;
+  watchUrl?: string;
   thumbnailUrl: string;
   sourceLabel?: string;
+  channelName?: string;
+  category?: 'highlight' | 'live' | 'full_match' | 'official';
+  embeddable?: boolean;
 }
 
 export interface LineupPlayer {
@@ -196,6 +200,7 @@ export interface MatchItem {
   events?: MatchEvent[];
   highlights?: MatchHighlight[];
   highlightVideo?: MatchHighlightVideo;
+  videos?: MatchHighlightVideo[];
   stats?: MatchStat[];
   lineupStatus?: 'official' | 'expected' | 'unavailable';
   homeFormation?: string;
@@ -348,6 +353,6 @@ export interface MatchAlertBanner {
   scoreLabel?: string;
   image?: string;
   isPlayerPhoto?: boolean;
-  targetTab?: 'details' | 'events' | 'lineup' | 'stats';
+  targetTab?: 'details' | 'events' | 'videos' | 'lineup' | 'stats';
   timestamp: string;
 }
