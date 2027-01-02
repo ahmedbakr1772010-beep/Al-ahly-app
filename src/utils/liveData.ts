@@ -159,9 +159,33 @@ export interface RawClubLiveApiResponse {
       form?: string[];
     }>;
   }>;
+  liveMatches?: Array<{
+    id?: string;
+    filgoalId?: string;
+    fotmobId?: string;
+    liveMinute?: string;
+    statusText?: string;
+    matchStatusIndicator?: 1 | 2 | 3;
+    competition?: string;
+    round?: string;
+    dateLabel?: string;
+    timeLabel?: string;
+    isoDate?: string;
+    stadium?: string;
+    channel?: string;
+    referee?: string;
+    homeCoach?: string;
+    awayCoach?: string;
+    homeTeam: {name: string; logoUrl?: string; isAhly?: boolean};
+    awayTeam: {name: string; logoUrl?: string; isAhly?: boolean};
+    homeScore?: number;
+    awayScore?: number;
+    summary?: string;
+  }>;
   upcomingMatches: Array<{
     id?: string;
     filgoalId?: string;
+    fotmobId?: string;
     competition?: string;
     round?: string;
     dateLabel?: string;
@@ -179,6 +203,7 @@ export interface RawClubLiveApiResponse {
   finishedMatches: Array<{
     id?: string;
     filgoalId?: string;
+    fotmobId?: string;
     competition?: string;
     round?: string;
     dateLabel?: string;
@@ -232,6 +257,8 @@ export interface MatchDetailApiResponse {
   awayScore?: number;
   matchStatusName?: string;
   matchStatusIndicator?: 1 | 2 | 3;
+  liveMinute?: string;
+  isLive?: boolean;
   events: MatchEvent[];
   highlights: MatchHighlight[];
   highlightVideo?: MatchHighlightVideo;
@@ -289,10 +316,36 @@ export function mapClubLiveResponse(raw: RawClubLiveApiResponse): MappedClubLive
     form: normalizeForm(r.form),
   }));
 
+  const live: MatchItem[] = (raw.liveMatches ?? []).map((m, i) => ({
+    id: m.id || `live-now-${i}`,
+    filgoalId: m.filgoalId,
+    fotmobId: m.fotmobId,
+    status: 'live' as const,
+    liveMinute: m.liveMinute || m.statusText || 'مباشر',
+    statusText: m.statusText || m.liveMinute || 'مباشر',
+    matchStatusIndicator: 2,
+    competition: normalizeCompetition(m.competition),
+    round: m.round || 'مباراة جارية',
+    dateLabel: m.dateLabel || 'اليوم',
+    timeLabel: m.liveMinute || m.timeLabel || 'مباشر',
+    isoDate: m.isoDate || '',
+    stadium: m.stadium || 'يُحدد لاحقاً',
+    channel: m.channel || 'ON Time Sports',
+    referee: m.referee,
+    homeCoach: m.homeCoach,
+    awayCoach: m.awayCoach,
+    homeTeam: resolveTeamInfo(m.homeTeam?.name || 'الأهلي', m.homeTeam?.isAhly, m.homeTeam?.logoUrl),
+    awayTeam: resolveTeamInfo(m.awayTeam?.name || 'المنافس', m.awayTeam?.isAhly, m.awayTeam?.logoUrl),
+    homeScore: Number(m.homeScore ?? 0),
+    awayScore: Number(m.awayScore ?? 0),
+    summary: m.summary,
+  }));
+
   const upcoming: MatchItem[] = (raw.upcomingMatches ?? [])
     .map((m, i) => ({
       id: m.id || `live-up-${i}`,
       filgoalId: m.filgoalId,
+      fotmobId: m.fotmobId,
       status: 'upcoming' as const,
       competition: normalizeCompetition(m.competition),
       round: m.round || 'مباراة قادمة',
@@ -321,6 +374,7 @@ export function mapClubLiveResponse(raw: RawClubLiveApiResponse): MappedClubLive
       (m, i): MatchItem => ({
         id: m.id || `live-fin-${i}`,
         filgoalId: m.filgoalId,
+        fotmobId: m.fotmobId,
         status: 'finished',
         competition: normalizeCompetition(m.competition),
         round: m.round || 'مباراة منتهية',
@@ -405,7 +459,7 @@ export function mapClubLiveResponse(raw: RawClubLiveApiResponse): MappedClubLive
     standings,
     africaStandings,
     africaGroups,
-    matches: [...upcoming, ...finished],
+    matches: [...live, ...upcoming, ...finished],
     topScorers,
     teamLeaders,
     advancedStats: raw.advancedStats,

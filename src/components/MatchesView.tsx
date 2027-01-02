@@ -45,10 +45,18 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
   const t = STRINGS[language];
   const [statusTab, setStatusTab] = useState<MatchFilterStatus>('upcoming');
 
-  const filtered = useMemo(
-    () => matches.filter((m) => m.status === statusTab),
-    [matches, statusTab]
-  );
+  const filtered = useMemo(() => {
+    if (statusTab === 'upcoming') {
+      return matches
+        .filter((m) => m.status === 'live' || m.status === 'upcoming')
+        .sort((a, b) => {
+          if (a.status === 'live' && b.status !== 'live') return -1;
+          if (b.status === 'live' && a.status !== 'live') return 1;
+          return 0;
+        });
+    }
+    return matches.filter((m) => m.status === 'finished');
+  }, [matches, statusTab]);
 
   return (
     <div className="animate-view-fade space-y-6">
@@ -106,8 +114,18 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((match) => {
             const isFinished = match.status === 'finished';
+            const isLive = match.status === 'live';
+            const showScore = isFinished || isLive;
             const dayDate = formatMatchDayDate(match, language);
             const cleanTime = match.timeLabel.replace(' بتوقيت القاهرة', '').trim();
+            const liveLabel =
+              match.liveMinute && match.liveMinute !== 'مباشر'
+                ? language === 'ar'
+                  ? `مباشر · ${match.liveMinute}`
+                  : `LIVE · ${match.liveMinute}`
+                : language === 'ar'
+                  ? 'مباشر'
+                  : 'LIVE';
 
             return (
               <article
@@ -121,19 +139,35 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
                     onSelectMatch(match);
                   }
                 }}
-                className="group bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/45 rounded-2xl p-5 flex flex-col gap-4 cursor-pointer transition-colors"
+                className={`group bg-white dark:bg-[#17171C] border rounded-2xl p-5 flex flex-col gap-4 cursor-pointer transition-colors ${
+                  isLive
+                    ? 'border-[#C1121F]/65 ring-1 ring-[#C1121F]/25'
+                    : 'border-[#E6E6EB] dark:border-white/[0.08] hover:border-[#C1121F]/45'
+                }`}
               >
-                {/* ONLY: Competition + Day/Date + Time */}
+                {/* ONLY: Competition + Day/Date + Time OR Live Minute */}
                 <div className="flex items-center justify-between gap-3 text-xs text-[#646473] dark:text-[#9E9EAE]">
                   <span className="font-semibold text-[#1E1E26] dark:text-[#EAEAEF] truncate">
-                    {match.competition}
+                    {match.round &&
+                    match.round !== match.competition &&
+                    match.round !== 'مباراة منتهية' &&
+                    match.round !== 'مباراة قادمة'
+                      ? `${match.competition} · ${formatTextDigits(match.round, numerals)}`
+                      : match.competition}
                   </span>
-                  <span className="font-medium text-[#C1121F] tabular-nums whitespace-nowrap shrink-0">
-                    {formatTextDigits(
-                      isFinished ? dayDate : `${dayDate}${cleanTime ? ` · ${cleanTime}` : ''}`,
-                      numerals
-                    )}
-                  </span>
+                  {isLive ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#C1121F] text-white text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                      <span>{formatTextDigits(liveLabel, numerals)}</span>
+                    </span>
+                  ) : (
+                    <span className="font-medium text-[#C1121F] tabular-nums whitespace-nowrap shrink-0">
+                      {formatTextDigits(
+                        isFinished ? dayDate : `${dayDate}${cleanTime ? ` · ${cleanTime}` : ''}`,
+                        numerals
+                      )}
+                    </span>
+                  )}
                 </div>
 
                 {/* Teams & Non-Reversed Scores */}
@@ -151,7 +185,7 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
                         {match.homeTeam.name}
                       </span>
                     </div>
-                    {isFinished && (
+                    {showScore && (
                       <span className="font-display text-xl font-extrabold tabular-nums text-[#141418] dark:text-white shrink-0">
                         {formatNum(match.homeScore ?? 0, numerals)}
                       </span>
@@ -159,7 +193,7 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
                   </div>
 
                   <div className="px-1.5 text-center shrink-0">
-                    {isFinished ? (
+                    {showScore ? (
                       <span className="text-xs font-bold text-[#9A9AA8]">-</span>
                     ) : (
                       <span className="text-xs font-bold text-[#C1121F]">{t.vs}</span>
@@ -167,7 +201,7 @@ export const MatchesView: React.FC<MatchesViewProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between gap-2 min-w-0">
-                    {isFinished ? (
+                    {showScore ? (
                       <span className="font-display text-xl font-extrabold tabular-nums text-[#141418] dark:text-white shrink-0">
                         {formatNum(match.awayScore ?? 0, numerals)}
                       </span>

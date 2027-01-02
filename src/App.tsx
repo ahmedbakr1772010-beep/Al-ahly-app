@@ -98,6 +98,7 @@ function getDayOfYear(date: Date): number {
 
 const AHLY_CREST_ICON = '/icons/ahly-crest.png?v=6';
 const AHLY_BADGE_ICON = '/icons/ahly-crest.png?v=6';
+const EMPTY_NOTIFICATION_ICON = '/icons/empty-192.png?v=1';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -284,7 +285,7 @@ export default function App() {
   const [matchModalTab, setMatchModalTab] = useState<MatchModalTab>('details');
   const [selectedPlayerProfile, setSelectedPlayerProfile] = useState<PlayerSeasonProfile | null>(null);
 
-  const [alertBanner, setAlertBanner] = useState<MatchAlertBanner | null>(null);
+
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
   >(() => (typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'));
@@ -306,7 +307,7 @@ export default function App() {
   const seenEventsRef = useRef<Record<string, Set<string>>>({});
   const seenScoreRef = useRef<Record<string, string>>({});
   const seenLineupRef = useRef<Record<string, 'official' | 'expected' | 'unavailable'>>({});
-  const seenMatchStatusRef = useRef<Record<string, 'upcoming' | 'finished'>>({});
+  const seenMatchStatusRef = useRef<Record<string, 'upcoming' | 'live' | 'finished'>>({});
   const seenMatchPhaseRef = useRef<Record<string, 1 | 2 | 3>>({});
   const seenNewsIdsRef = useRef<Set<string> | null>(null);
   const pendingArticleIdRef = useRef<string | null>(null);
@@ -319,8 +320,8 @@ export default function App() {
   // Sync dark mode, lang, dir, theme-color & document background
   useEffect(() => {
     const isDark = settings.theme === 'dark';
-    const bg = isDark ? '#0D0D10' : '#FFFFFF';
-    const barBg = isDark ? '#121216' : '#FFFFFF';
+    const bg = isDark ? '#000000' : '#FFFFFF';
+    const barBg = isDark ? '#000000' : '#FFFFFF';
     document.documentElement.classList.toggle('dark', isDark);
     document.documentElement.style.backgroundColor = bg;
     const themeMeta = document.querySelector('meta[name="theme-color"]');
@@ -396,7 +397,6 @@ export default function App() {
       setSelectedStory(null);
       setMatchModalTab(tab);
       setSelectedMatch(target);
-      setAlertBanner(null);
       window.scrollTo({top: 0, behavior: 'auto'});
     },
     [activeMatches]
@@ -409,7 +409,6 @@ export default function App() {
       setSelectedMatch(null);
       setSelectedStory(null);
       setSelectedArticle(target);
-      setAlertBanner(null);
       window.scrollTo({top: 0, behavior: 'auto'});
     },
     [activeNews]
@@ -571,13 +570,54 @@ export default function App() {
       let mergedMatches = mapped.matches;
       if (mapped.matches.length > 0) {
         setLiveMatches((prev) => {
-          const hasUpcoming = mapped.matches.some((m) => m.status === 'upcoming');
+          const prevById = new Map<string, MatchItem>();
+          for (const pm of prev) {
+            prevById.set(pm.id, pm);
+            if (pm.fotmobId) prevById.set(`fm-${pm.fotmobId}`, pm);
+          }
+          const enrichedIncoming = mapped.matches.map((m) => {
+            const pm =
+              prevById.get(m.id) ?? (m.fotmobId ? prevById.get(`fm-${m.fotmobId}`) : undefined);
+            if (!pm) return m;
+            return {
+              ...m,
+              filgoalId: m.filgoalId || pm.filgoalId,
+              round:
+                m.round && m.round !== m.competition
+                  ? m.round
+                  : pm.round || m.round,
+              events: m.events?.length ? m.events : pm.events,
+              stats: m.stats?.length ? m.stats : pm.stats,
+              highlights: m.highlights?.length ? m.highlights : pm.highlights,
+              highlightVideo: m.highlightVideo ?? pm.highlightVideo,
+              lineupStatus:
+                m.lineupStatus && m.lineupStatus !== 'unavailable'
+                  ? m.lineupStatus
+                  : pm.lineupStatus,
+              homeFormation: m.homeFormation ?? pm.homeFormation,
+              awayFormation: m.awayFormation ?? pm.awayFormation,
+              homeLineupPlayers: m.homeLineupPlayers?.length
+                ? m.homeLineupPlayers
+                : pm.homeLineupPlayers,
+              awayLineupPlayers: m.awayLineupPlayers?.length
+                ? m.awayLineupPlayers
+                : pm.awayLineupPlayers,
+              homeBenchPlayers: m.homeBenchPlayers?.length
+                ? m.homeBenchPlayers
+                : pm.homeBenchPlayers,
+              awayBenchPlayers: m.awayBenchPlayers?.length
+                ? m.awayBenchPlayers
+                : pm.awayBenchPlayers,
+            };
+          });
+
+          const hasUpcoming = enrichedIncoming.some((m) => m.status === 'upcoming');
           if (hasUpcoming) {
-            mergedMatches = mapped.matches;
-            return mapped.matches;
+            mergedMatches = enrichedIncoming;
+            return enrichedIncoming;
           }
           const now = Date.now();
-          const seenKeys = new Set(mapped.matches.map((m) => m.filgoalId || m.id));
+          const seenKeys = new Set(enrichedIncoming.map((m) => m.filgoalId || m.id));
           const preservedUpcoming = prev.filter((m) => {
             if (m.status !== 'upcoming') return false;
             if (seenKeys.has(m.filgoalId || m.id)) return false;
@@ -585,7 +625,7 @@ export default function App() {
             const ts = new Date(m.isoDate).getTime();
             return !Number.isFinite(ts) || ts >= now - 4 * 60 * 60 * 1000;
           });
-          mergedMatches = [...preservedUpcoming, ...mapped.matches];
+          mergedMatches = [...preservedUpcoming, ...enrichedIncoming];
           return mergedMatches;
         });
       }
@@ -828,12 +868,30 @@ export default function App() {
           body: JSON.stringify({endpoint}),
         });
         if (!res.ok) {
-          await syncPushSubscription(settings.notifications, settings.language, {silent: true});
+          const retry = await syncPushSubscription(settings.notifications, settings.language, {silent: true});
+          if (!retry.endpoint) {
+            setNotificationStatus({
+              tone: 'warn',
+              message:
+                settings.language === 'ar'
+                  ? 'الجهاز غير مسجّل حالياً في خدمة إشعارات الخلفية. اضغط تفعيل الإشعارات مجدداً.'
+                  : 'Device is not currently registered for background push. Tap Enable Alerts again.',
+            });
+          }
           return;
         }
         const status = (await res.json()) as {registered?: boolean};
         if (!status.registered) {
-          await syncPushSubscription(settings.notifications, settings.language, {silent: true});
+          const retry = await syncPushSubscription(settings.notifications, settings.language, {silent: true});
+          if (!retry.endpoint) {
+            setNotificationStatus({
+              tone: 'warn',
+              message:
+                settings.language === 'ar'
+                  ? 'لم يتم تسجيل الجهاز في خادم الإشعارات بعد. اضغط تفعيل الإشعارات مجدداً.'
+                  : 'Device could not re-register with push server. Tap Enable Alerts again.',
+            });
+          }
         }
       } catch {
         // Ignore transient offline error
@@ -913,11 +971,6 @@ export default function App() {
 
   const triggerMatchAlert = useCallback(
     (banner: MatchAlertBanner, options?: {skipOsNotification?: boolean}) => {
-      setAlertBanner(banner);
-      window.setTimeout(() => {
-        setAlertBanner((curr) => (curr?.id === banner.id ? null : curr));
-      }, 8000);
-
       if (
         !options?.skipOsNotification &&
         typeof window !== 'undefined' &&
@@ -959,7 +1012,8 @@ export default function App() {
             ? {articleId: banner.articleId}
             : {matchId: banner.matchId, matchTab: targetTab},
         };
-        opts.icon = hasDistinctImage && banner.isPlayerPhoto ? banner.image : AHLY_CREST_ICON;
+        opts.icon =
+          hasDistinctImage && banner.isPlayerPhoto ? banner.image : EMPTY_NOTIFICATION_ICON;
         if (hasDistinctImage && banner.articleId) {
           opts.image = banner.image;
         }
@@ -1060,58 +1114,70 @@ export default function App() {
     }
   }, [activeMatches, settings.language, settings.notifications.matchStartEnd, triggerMatchAlert]);
 
-  // Active-match real-time polling (every 12s) — patches scores/lineups/events live & emits instant notifications
-  useEffect(() => {
-    const patchMatchLive = (matchId: string, detail: MatchDetailApiResponse) => {
-      const applyPatch = (prev: MatchItem): MatchItem => {
-        if (prev.id !== matchId) return prev;
-        const nextStatus: MatchItem['status'] =
-          detail.matchStatusIndicator === 3 ? 'finished' : prev.status;
-        return {
-          ...prev,
-          status: nextStatus,
-          homeScore: detail.homeScore ?? prev.homeScore,
-          awayScore: detail.awayScore ?? prev.awayScore,
-          stadium: detail.stadium || prev.stadium,
-          channel: detail.channel || prev.channel,
-          referee: detail.referee || prev.referee,
-          homeCoach: detail.homeCoach || prev.homeCoach,
-          awayCoach: detail.awayCoach || prev.awayCoach,
-          lineupStatus: detail.lineupStatus,
-          homeFormation: detail.homeFormation ?? prev.homeFormation,
-          awayFormation: detail.awayFormation ?? prev.awayFormation,
-          homeLineupPlayers:
-            detail.homeLineupPlayers.length > 0
-              ? detail.homeLineupPlayers
-              : prev.homeLineupPlayers,
-          awayLineupPlayers:
-            detail.awayLineupPlayers.length > 0
-              ? detail.awayLineupPlayers
-              : prev.awayLineupPlayers,
-          homeBenchPlayers:
-            detail.homeBenchPlayers && detail.homeBenchPlayers.length > 0
-              ? detail.homeBenchPlayers
-              : prev.homeBenchPlayers,
-          awayBenchPlayers:
-            detail.awayBenchPlayers && detail.awayBenchPlayers.length > 0
-              ? detail.awayBenchPlayers
-              : prev.awayBenchPlayers,
-          events: detail.events.length > 0 ? detail.events : prev.events,
-          highlights: detail.highlights.length > 0 ? detail.highlights : prev.highlights,
-          highlightVideo: detail.highlightVideo ?? prev.highlightVideo,
-        };
+  const patchMatchLive = useCallback((matchId: string, detail: MatchDetailApiResponse) => {
+    const applyPatch = (prev: MatchItem): MatchItem => {
+      if (prev.id !== matchId) return prev;
+      const nextStatus: MatchItem['status'] =
+        detail.matchStatusIndicator === 3
+          ? 'finished'
+          : detail.matchStatusIndicator === 2 || detail.isLive
+            ? 'live'
+            : prev.status;
+      return {
+        ...prev,
+        status: nextStatus,
+        liveMinute:
+          nextStatus === 'finished'
+            ? undefined
+            : detail.liveMinute || detail.matchStatusName || prev.liveMinute,
+        statusText: detail.matchStatusName || prev.statusText,
+        matchStatusIndicator: detail.matchStatusIndicator ?? prev.matchStatusIndicator,
+        homeScore: detail.homeScore ?? prev.homeScore,
+        awayScore: detail.awayScore ?? prev.awayScore,
+        stadium: detail.stadium || prev.stadium,
+        channel: detail.channel || prev.channel,
+        referee: detail.referee || prev.referee,
+        homeCoach: detail.homeCoach || prev.homeCoach,
+        awayCoach: detail.awayCoach || prev.awayCoach,
+        lineupStatus: detail.lineupStatus,
+        homeFormation: detail.homeFormation ?? prev.homeFormation,
+        awayFormation: detail.awayFormation ?? prev.awayFormation,
+        homeLineupPlayers:
+          detail.homeLineupPlayers.length > 0
+            ? detail.homeLineupPlayers
+            : prev.homeLineupPlayers,
+        awayLineupPlayers:
+          detail.awayLineupPlayers.length > 0
+            ? detail.awayLineupPlayers
+            : prev.awayLineupPlayers,
+        homeBenchPlayers:
+          detail.homeBenchPlayers && detail.homeBenchPlayers.length > 0
+            ? detail.homeBenchPlayers
+            : prev.homeBenchPlayers,
+        awayBenchPlayers:
+          detail.awayBenchPlayers && detail.awayBenchPlayers.length > 0
+            ? detail.awayBenchPlayers
+            : prev.awayBenchPlayers,
+        events: detail.events.length > 0 ? detail.events : prev.events,
+        stats: detail.stats && detail.stats.length > 0 ? detail.stats : prev.stats,
+        highlights: detail.highlights.length > 0 ? detail.highlights : prev.highlights,
+        highlightVideo: detail.highlightVideo ?? prev.highlightVideo,
       };
-
-      setLiveMatches((prev) => prev.map(applyPatch));
-      setSelectedMatch((curr) => (curr && curr.id === matchId ? applyPatch(curr) : curr));
     };
 
+    setLiveMatches((prev) => prev.map(applyPatch));
+    setSelectedMatch((curr) => (curr && curr.id === matchId ? applyPatch(curr) : curr));
+  }, []);
+
+  // Active-match real-time polling (every 3s) — patches scores/live minute/lineups/events live & emits instant notifications
+  useEffect(() => {
     interface YsLiveResponse {
       ysMatchId: string;
       source: 'yallashoot';
       homeScore?: number;
       awayScore?: number;
       statusText: string;
+      liveMinute?: string;
       matchStatusIndicator: 1 | 2 | 3;
       events: MatchItem['events'];
       updatedAt: string;
@@ -1274,10 +1340,11 @@ export default function App() {
       try {
         const now = Date.now();
         const activeWindowMatches = activeMatches.filter((m) => {
+          if (m.status === 'live') return true;
           if (!m.isoDate) return false;
           const kickoff = new Date(m.isoDate).getTime();
           if (!Number.isFinite(kickoff)) return false;
-          return now >= kickoff - 90 * 60 * 1000 && now <= kickoff + 150 * 60 * 1000;
+          return now >= kickoff - 120 * 60 * 1000 && now <= kickoff + 185 * 60 * 1000;
         });
 
         if (activeWindowMatches.length === 0) return;
@@ -1291,8 +1358,15 @@ export default function App() {
 
           // 1. Primary 3-second ultra-fast live feed from Yalla Shoot (ysscores.com)
           try {
-            const ysUrl = `/api/yallashoot/live?home=${encodeURIComponent(m.homeTeam.name)}&away=${encodeURIComponent(m.awayTeam.name)}&status=${encodeURIComponent(m.status)}`;
-            const ysRes = await fetch(ysUrl);
+            const ysParams = new URLSearchParams({
+              home: m.homeTeam.name,
+              away: m.awayTeam.name,
+              status: m.status,
+            });
+            if (m.round) ysParams.set('round', m.round);
+            if (m.competition) ysParams.set('competition', m.competition);
+            if (m.fotmobId) ysParams.set('fotmobId', m.fotmobId);
+            const ysRes = await fetch(`/api/yallashoot/live?${ysParams.toString()}`);
             if (ysRes.ok) {
               const ys = (await ysRes.json()) as YsLiveResponse;
               const ysEvents = ys.events ?? [];
@@ -1301,13 +1375,24 @@ export default function App() {
               const scoreStr = `${liveHome}-${liveAway}`;
               const scoreDisplay = `${m.homeTeam.name} ${liveHome} - ${liveAway} ${m.awayTeam.name}`;
 
-              // Immediately patch live score/status/events into the UI
+              // Immediately patch live score/status/minute/events into the UI
               const applyYsPatch = (prev: MatchItem): MatchItem =>
                 prev.id !== m.id
                   ? prev
                   : {
                       ...prev,
-                      status: ys.matchStatusIndicator === 3 ? 'finished' : prev.status,
+                      status:
+                        ys.matchStatusIndicator === 3
+                          ? 'finished'
+                          : ys.matchStatusIndicator === 2
+                            ? 'live'
+                            : prev.status,
+                      liveMinute:
+                        ys.matchStatusIndicator === 3
+                          ? undefined
+                          : ys.liveMinute || ys.statusText || prev.liveMinute,
+                      statusText: ys.statusText || prev.statusText,
+                      matchStatusIndicator: ys.matchStatusIndicator,
                       homeScore: ys.homeScore ?? prev.homeScore,
                       awayScore: ys.awayScore ?? prev.awayScore,
                       events: ysEvents.length > 0 ? ysEvents : prev.events,
@@ -1674,6 +1759,8 @@ export default function App() {
   };
 
   const nextMatch = useMemo(() => {
+    const live = activeMatches.find((m) => m.status === 'live');
+    if (live) return live;
     const now = Date.now();
     const upcoming = activeMatches
       .filter((m) => m.status === 'upcoming')
@@ -1835,7 +1922,7 @@ export default function App() {
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className="min-h-dvh bg-[#F6F6F7] text-[#141418] dark:bg-[#0D0D10] dark:text-[#F4F4F6] flex flex-col overscroll-y-none"
+      className="min-h-dvh bg-[#F6F6F7] text-[#141418] dark:bg-[#000000] dark:text-[#F4F4F6] flex flex-col overscroll-y-none"
     >
       {/* Pull-to-refresh Indicator */}
       {(pullDistance > 0 || isPullRefreshing) && (
@@ -1857,94 +1944,7 @@ export default function App() {
           </div>
         </div>
       )}
-      {/* Rich Match Alert Toast — Clicking opens match directly on Events tab */}
-      {alertBanner && (
-        <div
-          className="fixed top-4 inset-x-4 z-[60] max-w-md mx-auto animate-modal-reveal"
-          role="alert"
-        >
-          <div className="rounded-2xl bg-[#140A0C] text-white border border-[#C1121F]/60 shadow-2xl overflow-hidden flex items-center gap-3 p-3">
-            <button
-              type="button"
-              onClick={() => {
-                if (alertBanner.articleId) {
-                  openArticleById(alertBanner.articleId);
-                } else {
-                  openMatchOnTab(alertBanner.matchId, alertBanner.targetTab ?? 'events');
-                }
-              }}
-              className="flex-1 flex items-center gap-3 text-start cursor-pointer min-w-0"
-            >
-              {alertBanner.image ? (
-                <img
-                  src={alertBanner.image}
-                  alt={alertBanner.playerName || ''}
-                  onError={(e) => {
-                    const img = e.currentTarget;
-                    if (!img.dataset.fallback) {
-                      img.dataset.fallback = '1';
-                      img.src = AHLY_CREST_ICON;
-                      img.className = 'w-12 h-12 rounded-xl object-contain p-1 bg-white/10 shrink-0';
-                    }
-                  }}
-                  className={
-                    alertBanner.isPlayerPhoto
-                      ? 'w-14 h-14 rounded-full object-cover object-top bg-[#241317] ring-2 ring-[#E2C275]/80 shrink-0'
-                      : alertBanner.image === AHLY_CREST_ICON
-                        ? 'w-12 h-12 rounded-xl object-contain p-1 bg-white/10 shrink-0'
-                        : 'w-12 h-12 rounded-xl object-cover shrink-0'
-                  }
-                />
-              ) : (
-                <div className="w-12 h-12 rounded-xl bg-[#C1121F] flex items-center justify-center shrink-0">
-                  <Bell className="w-5 h-5" />
-                </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-extrabold text-[#E2C275] truncate">
-                  {alertBanner.title}
-                </div>
-                {alertBanner.playerName && (
-                  <div className="text-sm font-extrabold text-white truncate mt-0.5">
-                    {alertBanner.playerName}
-                  </div>
-                )}
-                {alertBanner.scoreLabel && (
-                  <div className="text-xs font-bold text-white/90 truncate mt-0.5">
-                    {alertBanner.scoreLabel}
-                  </div>
-                )}
-                <div className="text-[11px] text-white/75 truncate mt-0.5">
-                  {alertBanner.body} ·{' '}
-                  {alertBanner.articleId
-                    ? t.openArticle
-                    : alertBanner.targetTab === 'lineup'
-                      ? isRtl
-                        ? 'عرض التشكيل'
-                        : 'Open lineup'
-                      : alertBanner.targetTab === 'stats'
-                        ? isRtl
-                          ? 'عرض الإحصائيات'
-                          : 'Open stats'
-                        : alertBanner.targetTab === 'details'
-                          ? isRtl
-                            ? 'فتح المباراة'
-                            : 'Open match'
-                          : t.openEvents}
-                </div>
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => setAlertBanner(null)}
-              className="min-h-[36px] min-w-[36px] flex items-center justify-center text-white/70 hover:text-white rounded-lg shrink-0 cursor-pointer"
-              aria-label={t.close}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
+
 
       {/* Top Header */}
       <header className="sticky top-0 z-30 pt-safe bg-white dark:bg-[#121216] border-b border-[#E5E5EB] dark:border-white/[0.08]">
@@ -2018,6 +2018,7 @@ export default function App() {
             nowMs={nowMs}
             refreshSignal={matchRefreshSignal}
             scorers={activeScorers}
+            onMatchDetailUpdate={patchMatchLive}
             onClose={() => {
               setSelectedMatch(null);
               window.scrollTo({top: 0, behavior: 'smooth'});
@@ -2076,7 +2077,7 @@ export default function App() {
                 onSelectMatch={(match) => {
                   setSelectedArticle(null);
                   setSelectedStory(null);
-                  setMatchModalTab('details');
+                  setMatchModalTab(match.status === 'upcoming' ? 'details' : 'events');
                   setSelectedMatch(match);
                   window.scrollTo({top: 0, behavior: 'auto'});
                 }}
@@ -2125,7 +2126,7 @@ export default function App() {
                 onSelectMatch={(match) => {
                   setSelectedArticle(null);
                   setSelectedStory(null);
-                  setMatchModalTab('details');
+                  setMatchModalTab(match.status === 'upcoming' ? 'details' : 'events');
                   setSelectedMatch(match);
                   window.scrollTo({top: 0, behavior: 'auto'});
                 }}

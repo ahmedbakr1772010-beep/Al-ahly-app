@@ -33,7 +33,7 @@ import {
   StoryEra,
   TrophyItem,
 } from '../types';
-import {AHLY_PLAYER_PROFILES, resolvePlayerProfile} from '../data/playerProfiles';
+import {resolvePlayerProfile} from '../data/playerProfiles';
 import {formatNum, formatTextDigits} from '../utils/format';
 import {STRINGS} from '../utils/i18n';
 import {AhlyEmblem} from './ClubBadge';
@@ -243,28 +243,19 @@ export const MoreView: React.FC<MoreViewProps> = ({
       upsert(p);
     }
 
-    // 2. If live squad didn't load yet, seed from preset catalog
-    if (liveSquad.length === 0) {
-      for (const p of AHLY_PLAYER_PROFILES) {
-        upsert({
-          name: p.name,
-          position: p.position,
-          number: p.number,
-          photoUrl: p.photoUrl,
-          rating: p.rating,
-        });
-      }
-    }
-
-    // 3. Enrich photos/players from live Al Ahly scorers & match lineups
+    // 2. Enrich photos/goals/assists strictly from live Al Ahly scorers
     for (const s of scorers) {
       if (s.isAhly) {
         const key = normalizePlayerName(s.player);
         const existing = byName.get(key);
         if (existing) {
-          if (!existing.photoUrl && s.photoUrl) {
-            byName.set(key, {...existing, photoUrl: s.photoUrl, goals: s.goals, assists: s.assists});
-          }
+          byName.set(key, {
+            ...existing,
+            photoUrl: existing.photoUrl || s.photoUrl,
+            goals: s.goals,
+            assists: s.assists > 0 ? s.assists : existing.assists,
+            matchesPlayed: s.matches || existing.matchesPlayed,
+          });
         } else if (liveSquad.length === 0) {
           upsert({name: s.player, photoUrl: s.photoUrl});
         }
@@ -578,13 +569,17 @@ export const MoreView: React.FC<MoreViewProps> = ({
 
             <div className="flex items-center justify-between gap-1 pt-2 border-t border-[#F1F1F5] dark:border-white/[0.06] text-[11px] tabular-nums">
               <span className="text-[#5A5A68] dark:text-[#B4B4C2] font-semibold truncate">
-                {isGk
+                {typeof player.goals === 'number' && !isGk
                   ? isRtl
-                    ? `${formatNum(player.cleanSheets ?? 0, numerals)} كلين شيت`
-                    : `${formatNum(player.cleanSheets ?? 0, numerals)} CS`
+                    ? typeof player.assists === 'number' && player.assists > 0
+                      ? `${formatNum(player.goals, numerals)} هدف · ${formatNum(player.assists, numerals)} أ`
+                      : `${formatNum(player.goals, numerals)} هدف (الدوري)`
+                    : typeof player.assists === 'number' && player.assists > 0
+                      ? `${formatNum(player.goals, numerals)}G · ${formatNum(player.assists, numerals)}A`
+                      : `${formatNum(player.goals, numerals)}G (League)`
                   : isRtl
-                    ? `${formatNum(player.goals ?? 0, numerals)} هدف · ${formatNum(player.assists ?? 0, numerals)} أ`
-                    : `${formatNum(player.goals ?? 0, numerals)}G · ${formatNum(player.assists ?? 0, numerals)}A`}
+                    ? 'عرض الأرقام'
+                    : 'View stats'}
               </span>
               {typeof player.rating === 'number' && (
                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/12 text-amber-700 dark:text-amber-300 font-bold shrink-0">

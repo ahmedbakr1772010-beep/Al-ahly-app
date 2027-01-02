@@ -149,6 +149,11 @@ interface LiveMatchDetail {
   awayScore?: number;
   matchStatusName?: string;
   matchStatusIndicator?: 1 | 2 | 3;
+  liveMinute?: string;
+  isLive?: boolean;
+  timeElapsedBeforeStatus?: number;
+  statusStartAt?: string;
+  isCounterEnabled?: boolean;
   events: LiveMatchEvent[];
   highlights: LiveHighlight[];
   highlightVideo?: LiveHighlightVideo;
@@ -167,7 +172,11 @@ interface LiveMatchDetail {
 interface LiveMatchItem {
   id: string;
   filgoalId?: string;
-  status: 'upcoming' | 'finished';
+  fotmobId?: string;
+  status: 'upcoming' | 'live' | 'finished';
+  liveMinute?: string;
+  statusText?: string;
+  matchStatusIndicator?: 1 | 2 | 3;
   competition:
     | 'الدوري المصري'
     | 'دوري أبطال أفريقيا'
@@ -250,6 +259,7 @@ interface ClubLivePayload {
   standings: LiveStandingRow[];
   africaStandings: LiveStandingRow[];
   africaGroups: LiveStandingGroup[];
+  liveMatches?: LiveMatchItem[];
   upcomingMatches: LiveMatchItem[];
   finishedMatches: LiveMatchItem[];
   topScorers: LiveScorerRow[];
@@ -1584,6 +1594,7 @@ interface YsMatchSummary {
   ysMatchId: string;
   homeName: string;
   awayName: string;
+  title?: string;
   statusCode: number; // 0 upcoming, 1-3 live, 4 finished
 }
 
@@ -1595,8 +1606,10 @@ interface YsLiveDetail {
   homeScore?: number;
   awayScore?: number;
   statusText: string;
+  liveMinute?: string;
   matchStatusIndicator: 1 | 2 | 3;
   events: LiveMatchEvent[];
+  stats?: Array<{label: string; homeValue: number; awayValue: number; isPercent?: boolean}>;
   updatedAt: string;
 }
 
@@ -1710,6 +1723,135 @@ function parseYsEventType(eventName: string, statusCode: string): LiveMatchEvent
   return 'goal';
 }
 
+function parseYsStatsFromHtml(
+  html: string
+): Array<{label: string; homeValue: number; awayValue: number; isPercent?: boolean}> {
+  const stats: Array<{label: string; homeValue: number; awayValue: number; isPercent?: boolean}> = [];
+  const seenLabels = new Set<string>();
+  const itemRegex = /<div[^>]*class="[^"]*stats-text-item[^"]*"[^>]*>([\s\S]*?)<\/div>/gi;
+  for (const m of html.matchAll(itemRegex)) {
+    const block = m[1];
+    const spans = [...block.matchAll(/<span[^>]*>([\s\S]*?)<\/span>/gi)].map((s) =>
+      stripHtmlTags(s[1]).replace(/\s+/g, ' ').trim()
+    );
+    if (spans.length < 3) continue;
+    const rawHome = spans[0];
+    const label = spans[1];
+    const rawAway = spans[2];
+    if (!label || seenLabels.has(label)) continue;
+    const homeNum = Number(rawHome.replace(/[^\d.]/g, ''));
+    const awayNum = Number(rawAway.replace(/[^\d.]/g, ''));
+    if (!Number.isFinite(homeNum) || !Number.isFinite(awayNum)) continue;
+    seenLabels.add(label);
+    stats.push({
+      label,
+      homeValue: homeNum,
+      awayValue: awayNum,
+      isPercent: rawHome.includes('%') || rawAway.includes('%') || /استحواذ|دقة/.test(label),
+    });
+  }
+  return stats;
+}
+
+function extractLiveMinuteFromYs(statusText: string, indicator: 1 | 2 | 3): string | undefined {
+  const clean = statusText.replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
+  if (indicator === 3 || /انتهت|نهاية المباراة|FT/i.test(clean)) return 'انتهت';
+  if (/استراحة|بين الشوطين|نهاية الشوط الأول|نهاية الشوط الاول|\bHT\b/i.test(clean)) return 'استراحة';
+  if (/ركلات الترجيح/i.test(clean)) return 'ركلات الترجيح';
+  const minM = clean.match(/(\d{1,3}(?:\s*\+\s*\d{1,2})?)\s*'?/);
+  if (minM) {
+    return `${minM[1].replace(/\s+/g, '')}'`;
+  }
+  if (indicator === 2 && clean) return clean;
+  return undefined;
+}
+
+function parseYsAnchors(html: string, requireAhlyTeam101745 = false): YsMatchSummary[] {
+  const items: YsMatchSummary[] = [];
+  const seen = new Set<string>();
+  const anchorRegex = /<a[^>]+href="[^"]*\/ar\/match\/(\d+)\/[^"]*"[^>]*>/gi;
+  for (const m of html.matchAll(anchorRegex)) {
+    const ysMatchId = m[1];
+    if (seen.has(ysMatchId)) continue;
+    const tag = m[0];
+    if (requireAhlyTeam101745) {
+      const homeLink = tag.match(/home_link="([^"]*)"/i)?.[1] ?? '';
+      const awayLink = tag.match(/away_link="([^"]*)"/i)?.[1] ?? '';
+      const isEgyptAhly =
+        /\/team\/101745\//.test(homeLink) ||
+        /\/team\/101745\//.test(awayLink) ||
+        /Al-Ahly-FC/i.test(m[0]);
+      if (!isEgyptAhly) continue;
+    }
+    const homeName = decodeHtmlEntities(tag.match(/home_name="([^"]*)"/i)?.[1] ?? '').trim();
+    const awayName = decodeHtmlEntities(tag.match(/away_name="([^"]*)"/i)?.[1] ?? '').trim();
+    const title = decodeHtmlEntities(tag.match(/title="([^"]*)"/i)?.[1] ?? '').trim() || undefined;
+    const statusCode = Number(tag.match(/data-status="(\d+)"/i)?.[1] ?? 0);
+    if (!homeName || !awayName) continue;
+    seen.add(ysMatchId);
+    items.push({ysMatchId, homeName, awayName, title, statusCode});
+  }
+  return items;
+}
+
+function pickBestYsCandidate(
+  candidates: YsMatchSummary[],
+  opts: {
+    statusHint?: string;
+    roundHint?: string;
+    competitionHint?: string;
+    expectedFotmobId?: string;
+  }
+): YsMatchSummary | undefined {
+  if (candidates.length === 0) return undefined;
+  if (opts.expectedFotmobId) {
+    const exactId = candidates.find((c) => c.ysMatchId === opts.expectedFotmobId);
+    if (exactId) return exactId;
+  }
+  const roundNorm = normMatchTeamName(`${opts.roundHint || ''} ${opts.competitionHint || ''}`);
+  if (roundNorm && candidates.length > 1) {
+    const roundMatch = candidates.find((c) => {
+      if (!c.title) return false;
+      const tNorm = normMatchTeamName(c.title);
+      if (!tNorm) return false;
+      if (roundNorm.includes(tNorm) || tNorm.includes(roundNorm)) return true;
+      const rNum = roundNorm.match(/\b(\d+)\b/)?.[1];
+      const tNum = tNorm.match(/\b(\d+)\b/)?.[1];
+      if (rNum && tNum && rNum === tNum) {
+        const rIsCup = /كاس|دور|نهائي/.test(roundNorm);
+        const tIsCup = /كاس|دور|نهائي/.test(tNorm);
+        if (rIsCup === tIsCup) return true;
+      }
+      return false;
+    });
+    if (roundMatch) return roundMatch;
+  }
+  if (opts.statusHint === 'finished') {
+    return (
+      candidates.find((c) => c.statusCode === 4) ??
+      candidates.find((c) => c.statusCode >= 1 && c.statusCode <= 3)
+    );
+  }
+  if (opts.statusHint === 'live') {
+    return (
+      candidates.find((c) => c.statusCode >= 1 && c.statusCode <= 3) ??
+      candidates.find((c) => c.statusCode === 4) ??
+      candidates.find((c) => c.statusCode === 0)
+    );
+  }
+  if (opts.statusHint === 'upcoming') {
+    return (
+      candidates.find((c) => c.statusCode >= 1 && c.statusCode <= 3) ??
+      candidates.find((c) => c.statusCode === 0)
+    );
+  }
+  return (
+    candidates.find((c) => c.statusCode >= 1 && c.statusCode <= 3) ??
+    candidates.find((c) => c.statusCode === 4) ??
+    candidates[0]
+  );
+}
+
 async function fetchYsSchedule(force = false): Promise<YsMatchSummary[]> {
   const now = Date.now();
   if (!force && ysScheduleCache && now - ysScheduleCache.updatedAtMs < YS_SCHEDULE_TTL_MS) {
@@ -1719,40 +1861,34 @@ async function fetchYsSchedule(force = false): Promise<YsMatchSummary[]> {
 
   ysScheduleInFlight = (async () => {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      let html = '';
-      try {
-        const res = await fetch('https://www.ysscores.com/ar/team/101745/Al-Ahly-FC', {
-          signal: controller.signal,
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-            Accept: 'text/html,application/xhtml+xml',
-            'Accept-Language': 'ar,en;q=0.8',
-          },
-        });
-        if (!res.ok) return ysScheduleCache?.items ?? [];
-        html = await res.text();
-      } finally {
-        clearTimeout(timer);
+      const headers = {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+        'Accept-Language': 'ar,en;q=0.8',
+      };
+      const [teamHtml, todayHtml] = await Promise.all([
+        fetchTextSafe('https://www.ysscores.com/ar/team/101745/Al-Ahly-FC', 7000).catch(() => ''),
+        fetch('https://www.ysscores.com/ar/today_matches', {
+          headers,
+          signal: AbortSignal.timeout(5500),
+        })
+          .then((r) => (r.ok ? r.text() : ''))
+          .catch(() => ''),
+      ]);
+
+      const mergedMap = new Map<string, YsMatchSummary>();
+      // Prefer today_matches status first so live/just-finished matches carry fresh data-status
+      for (const item of parseYsAnchors(todayHtml, true)) {
+        mergedMap.set(item.ysMatchId, item);
+      }
+      for (const item of parseYsAnchors(teamHtml || '', false)) {
+        if (!mergedMap.has(item.ysMatchId)) {
+          mergedMap.set(item.ysMatchId, item);
+        }
       }
 
-      const items: YsMatchSummary[] = [];
-      const seen = new Set<string>();
-      const anchorRegex = /<a[^>]+href="[^"]*\/ar\/match\/(\d+)\/[^"]*"[^>]*>/gi;
-      for (const m of html.matchAll(anchorRegex)) {
-        const ysMatchId = m[1];
-        if (seen.has(ysMatchId)) continue;
-        const tag = m[0];
-        const homeName = decodeHtmlEntities(tag.match(/home_name="([^"]*)"/i)?.[1] ?? '').trim();
-        const awayName = decodeHtmlEntities(tag.match(/away_name="([^"]*)"/i)?.[1] ?? '').trim();
-        const statusCode = Number(tag.match(/data-status="(\d+)"/i)?.[1] ?? 0);
-        if (!homeName || !awayName) continue;
-        seen.add(ysMatchId);
-        items.push({ysMatchId, homeName, awayName, statusCode});
-      }
-
+      const items = [...mergedMap.values()];
       if (items.length > 0) {
         ysScheduleCache = {items, updatedAtMs: Date.now()};
       }
@@ -1950,6 +2086,9 @@ async function fetchYsMatchLive(
         });
       }
 
+      const ysStats = parseYsStatsFromHtml(html);
+      const liveMinute = extractLiveMinuteFromYs(statusText, matchStatusIndicator);
+
       const detail: YsLiveDetail = {
         ysMatchId,
         homeName,
@@ -1958,8 +2097,10 @@ async function fetchYsMatchLive(
         homeScore,
         awayScore,
         statusText,
+        liveMinute,
         matchStatusIndicator,
         events: buildChronologicalMatchTimeline(rawEvents, matchStatusIndicator === 3),
+        stats: ysStats,
         updatedAt: new Date().toISOString(),
       };
 
@@ -1981,6 +2122,9 @@ async function resolveYsMatchLive(params: {
   home?: string;
   away?: string;
   statusHint?: string;
+  roundHint?: string;
+  competitionHint?: string;
+  expectedFotmobId?: string;
 }): Promise<YsLiveDetail | null> {
   let ysMatchId = params.ysMatchId && /^\d{4,12}$/.test(params.ysMatchId) ? params.ysMatchId : '';
   let matchedSummary: YsMatchSummary | undefined;
@@ -1993,14 +2137,12 @@ async function resolveYsMatchLive(params: {
           (teamNamesMatch(s.homeName, params.home!) && teamNamesMatch(s.awayName, params.away!)) ||
           (teamNamesMatch(s.homeName, params.away!) && teamNamesMatch(s.awayName, params.home!))
       );
-      if (params.statusHint === 'finished') {
-        matchedSummary = candidates.find((c) => c.statusCode === 4) ?? candidates[0];
-      } else {
-        matchedSummary =
-          candidates.find((c) => c.statusCode >= 1 && c.statusCode <= 3) ??
-          candidates.find((c) => c.statusCode === 0) ??
-          candidates[0];
-      }
+      matchedSummary = pickBestYsCandidate(candidates, {
+        statusHint: params.statusHint,
+        roundHint: params.roundHint,
+        competitionHint: params.competitionHint,
+        expectedFotmobId: params.expectedFotmobId,
+      });
       ysMatchId = matchedSummary?.ysMatchId ?? '';
     }
   }
@@ -2086,9 +2228,12 @@ function buildChronologicalMatchTimeline(
   };
 
   const firstHalf = deduped.filter((e) => e.minute <= 45).sort(sortAsc);
-  const secondHalf = deduped.filter((e) => e.minute >= 46).sort(sortAsc);
+  const secondHalf = deduped.filter((e) => e.minute >= 46 && e.minute <= 90).sort(sortAsc);
+  const extraTime = deduped.filter((e) => e.minute > 90).sort(sortAsc);
 
-  const showSecondHalf = isFinished || secondHalf.length > 0 || hasRawSecondHalf || hasRawFullTime;
+  const hasExtraTime = extraTime.length > 0;
+  const showSecondHalf =
+    isFinished || secondHalf.length > 0 || hasExtraTime || hasRawSecondHalf || hasRawFullTime;
   const showHalfTime = showSecondHalf || hasRawHalfTime;
   const showKickoff = isFinished || firstHalf.length > 0 || showHalfTime || hasRawKickoff;
   const showFullTime = isFinished || hasRawFullTime;
@@ -2120,9 +2265,24 @@ function buildChronologicalMatchTimeline(
     });
   }
   timeline.push(...secondHalf);
-  if (showFullTime) {
+  if (hasExtraTime) {
     timeline.push({
       minute: 90,
+      type: 'half',
+      teamSide: 'neutral',
+      player: 'نهاية الوقت الأصلي',
+    });
+    timeline.push({
+      minute: 91,
+      type: 'half',
+      teamSide: 'neutral',
+      player: 'الأشواط الإضافية',
+    });
+    timeline.push(...extraTime);
+  }
+  if (showFullTime) {
+    timeline.push({
+      minute: hasExtraTime ? 120 : 90,
       type: 'half',
       teamSide: 'neutral',
       player: 'نهاية المباراة',
@@ -2737,6 +2897,8 @@ interface FotmobFixtureSummary {
   awayName: string;
   pageUrl: string;
   finished: boolean;
+  started?: boolean;
+  utcTime?: string;
 }
 
 const FOTMOB_TEAM_AR_MAP: Array<{pattern: RegExp; ar: string; isAhly?: boolean}> = [
@@ -2877,6 +3039,7 @@ function formatUtcToCairoMatchDate(
 
 let fotmobFixturesCache: {
   items: FotmobFixtureSummary[];
+  live: LiveMatchItem[];
   upcoming: LiveMatchItem[];
   finished: LiveMatchItem[];
   updatedAtMs: number;
@@ -2890,6 +3053,8 @@ const fotmobMatchDetailCache = new Map<
       stats: Array<{label: string; homeValue: number; awayValue: number; isPercent?: boolean}>;
       homeName: string;
       awayName: string;
+      liveMinute?: string;
+      fotmobId: string;
     } | null;
     updatedAtMs: number;
   }
@@ -2915,6 +3080,7 @@ async function ensureFotmobFixturesLoaded(force = false, startDateIso = '2026-07
       const nd = JSON.parse(nextM[1]);
       const fix = nd?.props?.pageProps?.fallback?.['team-101745']?.fixtures?.allFixtures?.fixtures ?? [];
       const items: FotmobFixtureSummary[] = [];
+      const live: LiveMatchItem[] = [];
       const upcoming: LiveMatchItem[] = [];
       const finished: LiveMatchItem[] = [];
 
@@ -2925,7 +3091,9 @@ async function ensureFotmobFixturesLoaded(force = false, startDateIso = '2026-07
         const awayRaw = String(f.away.name);
         const isFinished = Boolean(f?.status?.finished);
         const isStarted = Boolean(f?.status?.started);
+        const isLive = isStarted && !isFinished;
         const isCancelled = Boolean(f?.status?.cancelled);
+        const utcTime = typeof f?.status?.utcTime === 'string' ? f.status.utcTime : '';
 
         if (f.pageUrl) {
           items.push({
@@ -2933,12 +3101,13 @@ async function ensureFotmobFixturesLoaded(force = false, startDateIso = '2026-07
             homeName: homeRaw,
             awayName: awayRaw,
             pageUrl: String(f.pageUrl),
-            finished: isFinished || isStarted,
+            finished: isFinished,
+            started: isStarted,
+            utcTime: utcTime || undefined,
           });
         }
 
         if (isCancelled) continue;
-        const utcTime = typeof f?.status?.utcTime === 'string' ? f.status.utcTime : '';
         if (isFinished && utcTime && utcTime.slice(0, 10) < startDateIso) continue;
 
         const compRaw = String(f?.tournament?.name ?? '');
@@ -2961,7 +3130,7 @@ async function ensureFotmobFixturesLoaded(force = false, startDateIso = '2026-07
 
         let homeScore: number | undefined;
         let awayScore: number | undefined;
-        if (isFinished) {
+        if (isFinished || isLive) {
           const scoreStr = String(f?.status?.scoreStr ?? '');
           const sm = scoreStr.match(/(\d+)\s*[-–:]\s*(\d+)/);
           if (sm) {
@@ -2976,13 +3145,29 @@ async function ensureFotmobFixturesLoaded(force = false, startDateIso = '2026-07
           }
         }
 
+        const rawLiveShort = String(f?.status?.liveTime?.short ?? '').trim();
+        const liveMinute = isLive
+          ? rawLiveShort === 'HT'
+            ? 'استراحة'
+            : rawLiveShort || 'مباشر'
+          : undefined;
+        const itemStatus: LiveMatchItem['status'] = isFinished
+          ? 'finished'
+          : isLive
+            ? 'live'
+            : 'upcoming';
+
         const item: LiveMatchItem = {
           id: `fm-m-${fmId}`,
-          status: isFinished ? 'finished' : 'upcoming',
+          fotmobId: Number.isFinite(fmId) && fmId > 0 ? String(fmId) : undefined,
+          status: itemStatus,
+          liveMinute,
+          statusText: isFinished ? 'انتهت' : isLive ? liveMinute : undefined,
+          matchStatusIndicator: isFinished ? 3 : isLive ? 2 : 1,
           competition,
           round: translateFotmobRound(f?.roundName, compRaw, competition),
           dateLabel: dateInfo.dateLabel,
-          timeLabel: isFinished ? 'انتهت' : dateInfo.timeLabel,
+          timeLabel: isFinished ? 'انتهت' : isLive ? liveMinute || 'مباشر' : dateInfo.timeLabel,
           isoDate: dateInfo.isoDate,
           stadium: homeMapped.isAhly ? 'ستاد القاهرة الدولي' : 'يُحدد لاحقاً',
           channel: defaultChannelForComp(competition),
@@ -3000,11 +3185,15 @@ async function ensureFotmobFixturesLoaded(force = false, startDateIso = '2026-07
           awayScore,
           summary: isFinished
             ? `انتهت مباراة ${homeMapped.name} و${awayMapped.name} ضمن ${competition}.`
-            : `مواجهة مرتقبة بين ${homeMapped.name} و${awayMapped.name} ضمن ${competition}.`,
+            : isLive
+              ? `مباراة جارية بين ${homeMapped.name} و${awayMapped.name} ضمن ${competition}.`
+              : `مواجهة مرتقبة بين ${homeMapped.name} و${awayMapped.name} ضمن ${competition}.`,
         };
 
         if (item.status === 'finished') {
           finished.push(item);
+        } else if (item.status === 'live') {
+          live.push(item);
         } else {
           upcoming.push(item);
         }
@@ -3021,8 +3210,8 @@ async function ensureFotmobFixturesLoaded(force = false, startDateIso = '2026-07
         return tb - ta;
       });
 
-      if (items.length > 0 || upcoming.length > 0 || finished.length > 0) {
-        fotmobFixturesCache = {items, upcoming, finished, updatedAtMs: Date.now()};
+      if (items.length > 0 || live.length > 0 || upcoming.length > 0 || finished.length > 0) {
+        fotmobFixturesCache = {items, live, upcoming, finished, updatedAtMs: Date.now()};
       }
     } catch {
       // Retain last known FotMob cache on parse error
@@ -3042,33 +3231,59 @@ async function fetchFotmobAhlyFixtures(): Promise<FotmobFixtureSummary[]> {
 async function fetchFotmobMatchSchedule(
   force = false,
   startDateIso = '2026-07-01'
-): Promise<{upcoming: LiveMatchItem[]; finished: LiveMatchItem[]}> {
+): Promise<{live: LiveMatchItem[]; upcoming: LiveMatchItem[]; finished: LiveMatchItem[]}> {
   await ensureFotmobFixturesLoaded(force, startDateIso);
   return {
+    live: fotmobFixturesCache?.live ?? [],
     upcoming: fotmobFixturesCache?.upcoming ?? [],
     finished: fotmobFixturesCache?.finished ?? [],
   };
 }
 
-async function fetchFotmobMatchExtra(homeName: string, awayName: string) {
-  const cacheKey = `${homeName}|${awayName}`;
+async function fetchFotmobMatchExtra(
+  homeName: string,
+  awayName: string,
+  opts?: {expectedIsoDate?: string; expectedStatus?: 'upcoming' | 'live' | 'finished'}
+) {
+  const dateKey = opts?.expectedIsoDate ? opts.expectedIsoDate.slice(0, 10) : '';
+  const cacheKey = `${homeName}|${awayName}|${dateKey || opts?.expectedStatus || 'any'}`;
   const cached = fotmobMatchDetailCache.get(cacheKey);
-  if (cached && Date.now() - cached.updatedAtMs < 20 * 60 * 1000) {
+  const ttlMs = opts?.expectedStatus === 'live' ? 15 * 1000 : 10 * 60 * 1000;
+  if (cached && Date.now() - cached.updatedAtMs < ttlMs) {
     return cached.data;
   }
 
   try {
     const fixtures = await fetchFotmobAhlyFixtures();
-    const candidates = fixtures.filter(
+    const expectedMs = opts?.expectedIsoDate ? Date.parse(opts.expectedIsoDate) : NaN;
+    let candidates = fixtures.filter(
       (f) =>
-        f.finished &&
+        (f.finished || f.started) &&
         ((textContainsTeamName(f.homeName, homeName) && textContainsTeamName(f.awayName, awayName)) ||
           (textContainsTeamName(f.homeName, awayName) && textContainsTeamName(f.awayName, homeName)))
     );
+    if (Number.isFinite(expectedMs) && candidates.length > 0) {
+      const withinWeek = candidates.filter((f) => {
+        const fMs = f.utcTime ? Date.parse(f.utcTime) : NaN;
+        return Number.isFinite(fMs) && Math.abs(fMs - expectedMs) <= 7 * 24 * 60 * 60 * 1000;
+      });
+      if (withinWeek.length === 0) {
+        fotmobMatchDetailCache.set(cacheKey, {data: null, updatedAtMs: Date.now()});
+        return null;
+      }
+      candidates = withinWeek.sort((a, b) => {
+        const da = a.utcTime ? Math.abs(Date.parse(a.utcTime) - expectedMs) : Infinity;
+        const db = b.utcTime ? Math.abs(Date.parse(b.utcTime) - expectedMs) : Infinity;
+        return da - db;
+      });
+    }
     const matched =
-      candidates.find(
-        (f) => textContainsTeamName(f.homeName, homeName) && textContainsTeamName(f.awayName, awayName)
-      ) ?? candidates[0];
+      (Number.isFinite(expectedMs)
+        ? candidates[0]
+        : candidates.find(
+            (f) =>
+              textContainsTeamName(f.homeName, homeName) && textContainsTeamName(f.awayName, awayName)
+          ) ?? candidates[0]);
     if (!matched) {
       fotmobMatchDetailCache.set(cacheKey, {data: null, updatedAtMs: Date.now()});
       return null;
@@ -3080,6 +3295,8 @@ async function fetchFotmobMatchExtra(homeName: string, awayName: string) {
     if (!nextM) return null;
     const nd = JSON.parse(nextM[1]);
     const content = nd?.props?.pageProps?.content;
+    const rawLiveShort = String(nd?.props?.pageProps?.header?.status?.liveTime?.short ?? '').trim();
+    const liveMinute = rawLiveShort === 'HT' ? 'استراحة' : rawLiveShort || undefined;
 
     const swapped =
       textContainsTeamName(matched.homeName, awayName) &&
@@ -3094,7 +3311,25 @@ async function fetchFotmobMatchExtra(homeName: string, awayName: string) {
       const teamSide: 'home' | 'away' = swapped ? (isHomeFm ? 'away' : 'home') : isHomeFm ? 'home' : 'away';
       const playerName = String(ev?.player?.name || ev?.nameStr || '').trim();
       const t = String(ev?.type || '');
-      if (t === 'Card') {
+      if (t === 'Goal' && playerName && !ev?.isPenaltyShootoutEvent) {
+        const isPen =
+          String(ev?.goalDescriptionKey || '').toLowerCase() === 'penalty' ||
+          String(ev?.suffixKey || '').toLowerCase() === 'penalties_short' ||
+          /penalty/i.test(String(ev?.goalDescription || ''));
+        const assistStr = String(ev?.assistStr || '').trim();
+        parsedEvents.push({
+          minute,
+          extraMinute,
+          type: isPen ? 'penalty' : 'goal',
+          teamSide,
+          player: playerName,
+          detail: isPen
+            ? 'ركلة جزاء'
+            : assistStr
+              ? `هدف · صناعة: ${assistStr}`
+              : 'هدف',
+        });
+      } else if (t === 'Card') {
         const card = String(ev?.card || '');
         if (card === 'Yellow' && playerName) {
           parsedEvents.push({minute, extraMinute, type: 'yellow', teamSide, player: playerName, detail: 'بطاقة صفراء'});
@@ -3143,7 +3378,14 @@ async function fetchFotmobMatchExtra(homeName: string, awayName: string) {
       }
     }
 
-    const res = {events: parsedEvents, stats, homeName: matched.homeName, awayName: matched.awayName};
+    const res = {
+      events: parsedEvents,
+      stats,
+      homeName: matched.homeName,
+      awayName: matched.awayName,
+      liveMinute,
+      fotmobId: String(matched.id),
+    };
     fotmobMatchDetailCache.set(cacheKey, {data: res, updatedAtMs: Date.now()});
     return res;
   } catch {
@@ -3193,12 +3435,76 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
 
   // Match status (1 = upcoming, 2 = live, 3 = finished)
   const rawStatus = vm?.CurrentMatchStatus as
-    | {MatchStatusName?: string; StatusIndicator?: number; MatchStatusIndicatorId?: number}
+    | {
+        MatchStatusName?: string;
+        StatusIndicator?: number;
+        MatchStatusIndicatorId?: number;
+        IsCounterEnabled?: boolean;
+        StartAt?: string;
+        TimeElapsedBeforeStatus?: number;
+        TimeElapsed?: {Minutes?: number; Seconds?: number};
+      }
     | undefined;
   const matchStatusName = rawStatus?.MatchStatusName?.trim() || undefined;
   const rawIndicator = Number(rawStatus?.StatusIndicator ?? rawStatus?.MatchStatusIndicatorId ?? 0);
   const matchStatusIndicator: 1 | 2 | 3 | undefined =
     rawIndicator === 1 || rawIndicator === 2 || rawIndicator === 3 ? rawIndicator : undefined;
+  const fgMatchDateRaw = String(vm?.Date || vm?.MatchDate || '').trim();
+  const fgCompetitionName = String(vm?.ChampionshipName || '').trim();
+
+  const formatMatchMinuteNumber = (totalMin: number, baseLimit: number): string => {
+    if (!Number.isFinite(totalMin) || totalMin < 0) return '';
+    const rounded = Math.max(1, Math.floor(totalMin));
+    if (rounded > baseLimit) return `${baseLimit}+${rounded - baseLimit}'`;
+    return `${rounded}'`;
+  };
+  const parseCairoLocalIsoMs = (isoNoTz: string): number => {
+    if (!isoNoTz) return NaN;
+    if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(isoNoTz)) return Date.parse(isoNoTz);
+    const probe = Date.parse(`${isoNoTz}Z`);
+    if (!Number.isFinite(probe)) return NaN;
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Africa/Cairo',
+        timeZoneName: 'shortOffset',
+      }).formatToParts(new Date(probe));
+      const offStr = parts.find((p) => p.type === 'timeZoneName')?.value || 'GMT+2';
+      const mm = offStr.match(/GMT([+-]\d{1,2})(?::(\d{2}))?/i);
+      const offsetHours = mm
+        ? Number(mm[1]) + (Number(mm[2] || 0) / 60) * Math.sign(Number(mm[1]))
+        : 2;
+      return probe - offsetHours * 3600 * 1000;
+    } catch {
+      return probe - 2 * 3600 * 1000;
+    }
+  };
+  let liveMinute: string | undefined;
+  if (matchStatusIndicator === 3 || /انتهت|نهاية المباراة/.test(matchStatusName || '')) {
+    liveMinute = 'انتهت';
+  } else if (/استراحة|بين الشوطين|نهاية الشوط الأول|نهاية الشوط الاول/.test(matchStatusName || '')) {
+    liveMinute = 'استراحة';
+  } else if (/ركلات الترجيح|ترجيح/.test(matchStatusName || '')) {
+    liveMinute = 'ركلات الترجيح';
+  } else if (matchStatusIndicator === 2 && rawStatus) {
+    const before = Number(rawStatus.TimeElapsedBeforeStatus ?? 0);
+    const limit = before >= 105 ? 120 : before >= 90 ? 105 : before >= 45 ? 90 : 45;
+    if (rawStatus.IsCounterEnabled && rawStatus.StartAt) {
+      const startMs = parseCairoLocalIsoMs(rawStatus.StartAt);
+      if (Number.isFinite(startMs)) {
+        const elapsedSinceStartMin = (Date.now() - startMs) / 60000;
+        if (elapsedSinceStartMin >= -2 && elapsedSinceStartMin <= 90) {
+          liveMinute = formatMatchMinuteNumber(before + Math.max(0, elapsedSinceStartMin) + 1, limit);
+        }
+      }
+    }
+    if (!liveMinute) {
+      const teMin = Number(rawStatus.TimeElapsed?.Minutes);
+      if (Number.isFinite(teMin) && teMin >= 0 && teMin <= 140) {
+        liveMinute = formatMatchMinuteNumber(teMin + (rawStatus.TimeElapsed?.Seconds ? 1 : 0), limit);
+      }
+    }
+    if (!liveMinute) liveMinute = matchStatusName || 'مباشر';
+  }
 
   // Scores: prefer viewModelData integers; fix HTML fallback to match </b> cleanly
   const vmHomeScore = typeof vm?.HomeScore === 'number' ? vm.HomeScore : undefined;
@@ -3346,43 +3652,97 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
     }
   }
 
-  // Enrich with full cards (yellow/red), missed penalties, disallowed goals, substitutions & match stats
+  // Enrich with full cards (yellow/red), missed penalties, disallowed goals, substitutions, live minute & match stats
   const fgHomeName = String(vm?.HomeTeamName || '').trim();
   const fgAwayName = String(vm?.AwayTeamName || '').trim();
+  const expectedStatusHint: 'upcoming' | 'live' | 'finished' | undefined =
+    matchStatusIndicator === 3
+      ? 'finished'
+      : matchStatusIndicator === 2
+        ? 'live'
+        : matchStatusIndicator === 1
+          ? 'upcoming'
+          : undefined;
+  const fgMatchMs = fgMatchDateRaw ? parseCairoLocalIsoMs(fgMatchDateRaw) : NaN;
+  const expectedIsoDate = Number.isFinite(fgMatchMs) ? new Date(fgMatchMs).toISOString() : undefined;
+  const isNearOrPastKickoff =
+    Number.isFinite(fgMatchMs) &&
+    Date.now() >= fgMatchMs - 15 * 60 * 1000 &&
+    Date.now() <= fgMatchMs + 210 * 60 * 1000;
+  let effectiveStatusIndicator: 1 | 2 | 3 | undefined = matchStatusIndicator;
+  let effectiveHomeScore = homeScore;
+  let effectiveAwayScore = awayScore;
+  let effectiveStatusName = matchStatusName;
   let matchStats: Array<{label: string; homeValue: number; awayValue: number; isPercent?: boolean}> = [];
   if (
     fgHomeName &&
     fgAwayName &&
-    (matchStatusIndicator === 2 || matchStatusIndicator === 3 || homeScore !== undefined)
+    (effectiveStatusIndicator === 2 ||
+      effectiveStatusIndicator === 3 ||
+      effectiveHomeScore !== undefined ||
+      isNearOrPastKickoff)
   ) {
     const [ysSettled, fmSettled] = await Promise.allSettled([
       resolveYsMatchLive({
         home: fgHomeName,
         away: fgAwayName,
-        statusHint: matchStatusIndicator === 3 ? 'finished' : undefined,
+        statusHint: isNearOrPastKickoff && effectiveStatusIndicator === 1 ? 'live' : expectedStatusHint,
+        roundHint: round || undefined,
+        competitionHint: fgCompetitionName || undefined,
       }),
-      fetchFotmobMatchExtra(fgHomeName, fgAwayName),
+      fetchFotmobMatchExtra(fgHomeName, fgAwayName, {
+        expectedIsoDate,
+        expectedStatus: isNearOrPastKickoff && effectiveStatusIndicator === 1 ? 'live' : expectedStatusHint,
+      }),
     ]);
 
     const ysDetail = ysSettled.status === 'fulfilled' ? ysSettled.value : null;
-    if (ysDetail && ysDetail.events.length > 0) {
+    if (ysDetail) {
       const swapped =
         Boolean(ysDetail.homeName) &&
         Boolean(ysDetail.awayName) &&
         teamNamesMatch(ysDetail.homeName, fgAwayName) &&
         !teamNamesMatch(ysDetail.homeName, fgHomeName);
-      for (const yev of ysDetail.events) {
-        events.push({
-          ...yev,
-          teamSide:
-            yev.teamSide === 'neutral'
-              ? 'neutral'
-              : swapped
-                ? yev.teamSide === 'home'
-                  ? 'away'
-                  : 'home'
-                : yev.teamSide,
-        });
+      if (
+        ysDetail.matchStatusIndicator > (effectiveStatusIndicator ?? 1)
+      ) {
+        effectiveStatusIndicator = ysDetail.matchStatusIndicator;
+        if (ysDetail.statusText) effectiveStatusName = ysDetail.statusText;
+      }
+      if (ysDetail.liveMinute && ysDetail.matchStatusIndicator === 2) {
+        liveMinute = ysDetail.liveMinute;
+      }
+      if (
+        typeof ysDetail.homeScore === 'number' &&
+        typeof ysDetail.awayScore === 'number' &&
+        (effectiveHomeScore === undefined ||
+          effectiveAwayScore === undefined ||
+          (effectiveStatusIndicator === 2 && ysDetail.matchStatusIndicator >= 2))
+      ) {
+        effectiveHomeScore = swapped ? ysDetail.awayScore : ysDetail.homeScore;
+        effectiveAwayScore = swapped ? ysDetail.homeScore : ysDetail.awayScore;
+      }
+      if (ysDetail.events.length > 0) {
+        for (const yev of ysDetail.events) {
+          events.push({
+            ...yev,
+            teamSide:
+              yev.teamSide === 'neutral'
+                ? 'neutral'
+                : swapped
+                  ? yev.teamSide === 'home'
+                    ? 'away'
+                    : 'home'
+                  : yev.teamSide,
+          });
+        }
+      }
+      if (ysDetail.stats && ysDetail.stats.length > 0) {
+        matchStats = ysDetail.stats.map((st) => ({
+          ...st,
+          homeValue: swapped ? st.awayValue : st.homeValue,
+          awayValue: swapped ? st.homeValue : st.awayValue,
+        }));
       }
     }
 
@@ -3391,7 +3751,10 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
       if (fmExtra.stats.length > 0) {
         matchStats = fmExtra.stats;
       }
-      // If YS didn't have this match (e.g., older match beyond YS's last 10), backfill missed penalties / cards / subs from FotMob
+      if ((!liveMinute || liveMinute === 'مباشر') && fmExtra.liveMinute && effectiveStatusIndicator === 2) {
+        liveMinute = fmExtra.liveMinute;
+      }
+      // If YS didn't have this match (e.g., older match beyond YS's last 10), backfill missed goals / penalties / cards / subs from FotMob
       if (!ysDetail || ysDetail.events.length === 0) {
         for (const fev of fmExtra.events) {
           const alreadyExists = events.some(
@@ -3403,9 +3766,14 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
           if (!alreadyExists) events.push(fev);
         }
       } else {
-        // Even if YS matched, ensure any MissedPenalty, Red Card, or Yellow Card from FotMob wasn't missed
+        // Even if YS matched, ensure any Goal, Penalty, MissedPenalty, Red Card, or Yellow Card from FotMob wasn't missed
         for (const fev of fmExtra.events.filter(
-          (e) => e.type === 'penalty_miss' || e.type === 'red' || e.type === 'yellow'
+          (e) =>
+            e.type === 'goal' ||
+            e.type === 'penalty' ||
+            e.type === 'penalty_miss' ||
+            e.type === 'red' ||
+            e.type === 'yellow'
         )) {
           const exists = events.some(
             (e) =>
@@ -3421,8 +3789,8 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
 
   // Strictly order timeline: Kick-off -> 1st Half events -> Half Time -> 2nd Half -> 2nd Half events -> Full Time
   const isFinished =
-    matchStatusIndicator === 3 ||
-    /انتهت|نهاية/.test(matchStatusName || '') ||
+    effectiveStatusIndicator === 3 ||
+    /انتهت|نهاية/.test(effectiveStatusName || '') ||
     events.some((e) => e.type === 'half' && /انتهت|نهاية المباراة/.test(e.player));
   const sortedEvents = buildChronologicalMatchTimeline(events, isFinished);
 
@@ -3538,10 +3906,11 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
           (teamNamesMatch(s.homeName, fgHomeName) && teamNamesMatch(s.awayName, fgAwayName)) ||
           (teamNamesMatch(s.homeName, fgAwayName) && teamNamesMatch(s.awayName, fgHomeName))
       );
-      const picked =
-        (matchStatusIndicator === 3
-          ? candidates.find((c) => c.statusCode === 4)
-          : candidates.find((c) => c.statusCode >= 0 && c.statusCode <= 3)) ?? candidates[0];
+      const picked = pickBestYsCandidate(candidates, {
+        statusHint: expectedStatusHint,
+        roundHint: round || undefined,
+        competitionHint: fgCompetitionName || undefined,
+      });
 
       if (picked?.ysMatchId) {
         const ysLineup = await fetchYsMatchLineup(picked.ysMatchId, fgHomeName, fgAwayName);
@@ -3690,8 +4059,8 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
         matchHtml: html,
         homeName: fgHomeName || 'الأهلي',
         awayName: fgAwayName || '',
-        homeScore,
-        awayScore,
+        homeScore: effectiveHomeScore,
+        awayScore: effectiveAwayScore,
       })
     : undefined;
 
@@ -3704,10 +4073,18 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
     stadium,
     homeCoach,
     awayCoach,
-    homeScore,
-    awayScore,
-    matchStatusName,
-    matchStatusIndicator,
+    homeScore: effectiveHomeScore,
+    awayScore: effectiveAwayScore,
+    matchStatusName: effectiveStatusName,
+    matchStatusIndicator: isFinished ? 3 : effectiveStatusIndicator,
+    liveMinute: isFinished ? 'انتهت' : liveMinute,
+    isLive: !isFinished && effectiveStatusIndicator === 2,
+    timeElapsedBeforeStatus:
+      typeof rawStatus?.TimeElapsedBeforeStatus === 'number'
+        ? rawStatus.TimeElapsedBeforeStatus
+        : undefined,
+    statusStartAt: rawStatus?.StartAt || undefined,
+    isCounterEnabled: Boolean(rawStatus?.IsCounterEnabled),
     events: sortedEvents,
     highlights,
     highlightVideo: highlightVideo ?? undefined,
@@ -3720,18 +4097,18 @@ async function fetchFilgoalMatchDetail(filgoalId: string, force = false): Promis
     awayBenchPlayers,
     stats: matchStats,
     homeRating:
-      homeScore !== undefined && awayScore !== undefined
-        ? homeScore > awayScore
+      effectiveHomeScore !== undefined && effectiveAwayScore !== undefined
+        ? effectiveHomeScore > effectiveAwayScore
           ? 7.6
-          : homeScore === awayScore
+          : effectiveHomeScore === effectiveAwayScore
             ? 7.0
             : 6.4
         : undefined,
     awayRating:
-      homeScore !== undefined && awayScore !== undefined
-        ? awayScore > homeScore
+      effectiveHomeScore !== undefined && effectiveAwayScore !== undefined
+        ? effectiveAwayScore > effectiveHomeScore
           ? 7.5
-          : homeScore === awayScore
+          : effectiveHomeScore === effectiveAwayScore
             ? 7.0
             : 6.3
         : undefined,
@@ -4506,6 +4883,11 @@ async function refreshClubLiveCache(force = false): Promise<ClubLivePayload> {
     const allFilgoalUpcoming = mergeMatchesUnique(page1Fixtures, extraFixtures, 'asc');
     const allFilgoalFinished = mergeMatchesUnique(page1Results, extraResults, 'desc');
 
+    const liveMatches = mergeFotmobWithFilgoal(
+      fotmobSchedule.live,
+      [...allFilgoalUpcoming, ...allFilgoalFinished],
+      'asc'
+    ).filter((m) => m.status === 'live');
     let upcomingMatches = mergeFotmobWithFilgoal(
       fotmobSchedule.upcoming,
       allFilgoalUpcoming,
@@ -4575,12 +4957,43 @@ async function refreshClubLiveCache(force = false): Promise<ClubLivePayload> {
       {title: 'FotMob — الاستحواذ وxG', url: 'https://www.fotmob.com/teams/101745/stats/al-ahly-sc'},
     ];
 
+    const prevAllMatches = [
+      ...(clubCache?.liveMatches ?? []),
+      ...(clubCache?.upcomingMatches ?? []),
+      ...(clubCache?.finishedMatches ?? []),
+    ];
+    const prevMatchByKey = new Map<string, LiveMatchItem>();
+    for (const pm of prevAllMatches) {
+      if (pm.id) prevMatchByKey.set(pm.id, pm);
+      if (pm.fotmobId) prevMatchByKey.set(`fm-${pm.fotmobId}`, pm);
+    }
+    const preserveMeta = (m: LiveMatchItem): LiveMatchItem => {
+      const prev =
+        prevMatchByKey.get(m.id) ?? (m.fotmobId ? prevMatchByKey.get(`fm-${m.fotmobId}`) : undefined);
+      if (!prev) return m;
+      return {
+        ...m,
+        filgoalId: m.filgoalId || prev.filgoalId,
+        round:
+          m.round && m.round !== m.competition
+            ? m.round
+            : prev.round || m.round,
+        stadium:
+          m.stadium && m.stadium !== 'يُحدد لاحقاً' && m.stadium !== '—'
+            ? m.stadium
+            : prev.stadium || m.stadium,
+        channel: m.channel || prev.channel,
+        referee: m.referee || prev.referee,
+      };
+    };
+
     const payload: ClubLivePayload = {
       standings: finalStandings,
       africaStandings: finalAfricaStandings,
       africaGroups: finalAfricaGroups,
-      upcomingMatches,
-      finishedMatches,
+      liveMatches: liveMatches.map(preserveMeta),
+      upcomingMatches: upcomingMatches.map(preserveMeta),
+      finishedMatches: finishedMatches.map(preserveMeta),
       topScorers,
       teamLeaders: teamLeaders ?? clubCache?.teamLeaders,
       advancedStats: advancedStats ?? clubCache?.advancedStats,
@@ -4980,7 +5393,7 @@ async function notifyNewNewsArticles(articles: LiveNewsArticle[]): Promise<void>
 }
 
 interface MatchPushSnapshot {
-  status: 'upcoming' | 'finished';
+  status: 'upcoming' | 'live' | 'finished';
   homeScore?: number;
   awayScore?: number;
 }
@@ -4989,7 +5402,11 @@ let clubPushSeeded = false;
 const matchPushSnapshots = new Map<string, MatchPushSnapshot>();
 
 async function notifyClubMatchChanges(payload: ClubLivePayload): Promise<void> {
-  const allMatches = [...payload.upcomingMatches, ...payload.finishedMatches];
+  const allMatches = [
+    ...(payload.liveMatches ?? []),
+    ...payload.upcomingMatches,
+    ...payload.finishedMatches,
+  ];
   if (!clubPushSeeded) {
     for (const m of allMatches) {
       matchPushSnapshots.set(m.id, {
@@ -5064,11 +5481,12 @@ function buildWatchEventKey(ev: LiveMatchEvent): string {
 }
 
 function getMatchWatchMode(match: LiveMatchItem, nowMs: number): 'live' | 'lineup' | 'idle' {
+  if (match.status === 'live') return 'live';
   const dt = Date.parse(match.isoDate);
   if (!Number.isFinite(dt)) return 'idle';
   const diffMin = (nowMs - dt) / 60000;
-  if (diffMin >= -5 && diffMin <= 165) return 'live';
-  if (diffMin >= -120 && diffMin < -5) return 'lineup';
+  if (diffMin >= -10 && diffMin <= 185) return 'live';
+  if (diffMin >= -120 && diffMin < -10) return 'lineup';
   return 'idle';
 }
 
@@ -5230,6 +5648,10 @@ async function pollWatchedMatchForPush(match: LiveMatchItem, mode: 'live' | 'lin
       resolveYsMatchLive({
         home: match.homeTeam.name,
         away: match.awayTeam.name,
+        statusHint: match.status,
+        roundHint: match.round,
+        competitionHint: match.competition,
+        expectedFotmobId: match.fotmobId,
       })
         .then((d) => {
           ysDetail = d;
@@ -5376,7 +5798,11 @@ async function runMatchPushWatcherTick(): Promise<void> {
     }
 
     const nowMs = Date.now();
-    const candidates = [...clubCache.upcomingMatches, ...clubCache.finishedMatches];
+    const candidates = [
+      ...(clubCache.liveMatches ?? []),
+      ...clubCache.upcomingMatches,
+      ...clubCache.finishedMatches,
+    ];
     let hasLive = false;
     let hasLineupWatch = false;
 
@@ -5612,6 +6038,230 @@ async function startServer() {
   });
 
   // ============================================================
+  // Real-Time Player Season Profile (FilGoal + YallaKora Assists)
+  // ============================================================
+  interface LivePlayerCompStat {
+    competition: string;
+    team: string;
+    minutes: number;
+    matches: number;
+    goals: number;
+    yellowCards: number;
+    redCards: number;
+  }
+  interface LivePlayerProfilePayload {
+    filgoalId: string;
+    name: string;
+    teamName?: string;
+    nationality?: string;
+    birthDate?: string;
+    age?: number;
+    number?: number;
+    positionLabel?: string;
+    status?: string;
+    photoUrl?: string;
+    matchesPlayed: number;
+    minutesPlayed: number;
+    goals: number;
+    yellowCards: number;
+    redCards: number;
+    leagueGoals?: number;
+    leagueAssists?: number;
+    assists?: number;
+    competitions: LivePlayerCompStat[];
+    sourceLabel: string;
+    updatedAt: string;
+  }
+  const playerProfileCache = new Map<string, {data: LivePlayerProfilePayload; updatedAt: number}>();
+  const PLAYER_CACHE_TTL_MS = 15 * 60 * 1000;
+
+  const normalizePlayerLookup = (raw: string): string =>
+    raw
+      .trim()
+      .toLowerCase()
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/[\u0640\u064B-\u065F]/g, '')
+      .replace(/\s+/g, ' ');
+
+  const stripHtmlInline = (raw: string): string =>
+    decodeHtmlEntities(raw.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+
+  const extractPersonIdFromPhoto = (url?: string): string | undefined => {
+    if (!url) return undefined;
+    const m = url.match(/\/Photos\/Person\/[^/]+\/(\d+)\.(?:png|jpe?g|webp)/i);
+    return m?.[1];
+  };
+
+  async function resolveFilgoalPersonId(params: {
+    id?: string;
+    photoUrl?: string;
+    name?: string;
+  }): Promise<string | undefined> {
+    if (params.id && /^\d{2,9}$/.test(params.id)) return params.id;
+    const fromPhoto = extractPersonIdFromPhoto(params.photoUrl);
+    if (fromPhoto) return fromPhoto;
+    if (!params.name) return undefined;
+
+    const target = normalizePlayerLookup(params.name);
+    const squad = squadCache?.players?.length ? squadCache.players : await fetchAhlySquad().catch(() => []);
+    const squadMatch = squad.find((p) => normalizePlayerLookup(p.name) === target);
+    const fromSquad = extractPersonIdFromPhoto(squadMatch?.photoUrl);
+    if (fromSquad) return fromSquad;
+
+    const scorerMatch = (clubCache?.topScorers ?? []).find(
+      (s) => normalizePlayerLookup(s.player) === target
+    );
+    const fromScorer = extractPersonIdFromPhoto(scorerMatch?.photoUrl);
+    if (fromScorer) return fromScorer;
+
+    return undefined;
+  }
+
+  function parseFilgoalPlayerHtml(personId: string, html: string): LivePlayerProfilePayload | null {
+    const infoMatch = html.match(/id="player_info"[^>]*data-player-name="([^"]+)"/i);
+    const h1Match = html.match(/id="player_info"[\s\S]*?<h1[^>]*>([\s\S]*?)<\/h1>/i);
+    const name = stripHtmlInline(infoMatch?.[1] || h1Match?.[1] || '');
+    if (!name) return null;
+
+    const bioMap = new Map<string, string>();
+    const bioBlock = html.match(/<div class="s">([\s\S]*?)<\/div>/i)?.[1] || '';
+    for (const li of bioBlock.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+      const bMatch = li[1].match(/<b[^>]*>([\s\S]*?)<\/b>([\s\S]*)/i);
+      if (!bMatch) continue;
+      const key = stripHtmlInline(bMatch[1]).replace(/[:：]/g, '').trim();
+      const val = stripHtmlInline(bMatch[2]).trim();
+      if (key && val) bioMap.set(key, val);
+    }
+
+    const birthRaw = bioMap.get('تاريخ الميلاد') || '';
+    const birthDate = birthRaw.match(/\d{2}\/\d{2}\/\d{4}/)?.[0] || (birthRaw || undefined);
+    const ageNum = birthRaw.match(/\((\d+)\s*سنة\)/)?.[1];
+    const age = ageNum ? Number(ageNum) : undefined;
+    const jerseyRaw = bioMap.get('رقم القميص');
+    const number = jerseyRaw && /^\d+$/.test(jerseyRaw) ? Number(jerseyRaw) : undefined;
+
+    const totals: Record<string, number> = {};
+    for (const m of html.matchAll(/class="mip_stats"[^>]*data-total="(\d+)"[^>]*data-type="(\d+)"/gi)) {
+      totals[m[2]] = Number(m[1]);
+    }
+
+    const competitions: LivePlayerCompStat[] = [];
+    const statsSectionMatch = html.match(/إحصائيات اللاعب في البطولات الحالية[\s\S]*?<div class="fg_tbl[^"]*"[^>]*>([\s\S]*?)(?:<h\d|class="transfer|id="transfers|$)/i);
+    const statsHtml = statsSectionMatch?.[1] || html;
+    const rowParts = statsHtml.split(/<div class="fg_rw s"[^>]*>/i).slice(1);
+    for (const chunk of rowParts) {
+      const endIdx = chunk.indexOf('<div class="fg_rw');
+      const rowBody = endIdx >= 0 ? chunk.slice(0, endIdx) : chunk.slice(0, 1200);
+      const cols = [...rowBody.matchAll(/<div class="fg_cl[^"]*"[^>]*>([\s\S]*?)<\/div>/gi)].map((c) =>
+        stripHtmlInline(c[1])
+      );
+      if (cols.length >= 7 && cols[0] && cols[0] !== 'البطولة') {
+        competitions.push({
+          competition: cols[0],
+          team: cols[1] || '',
+          minutes: Number(cols[2]) || 0,
+          matches: Number(cols[3]) || 0,
+          goals: Number(cols[4]) || 0,
+          yellowCards: Number(cols[5]) || 0,
+          redCards: Number(cols[6]) || 0,
+        });
+      }
+    }
+
+    const minutesPlayed = competitions.reduce((sum, c) => sum + c.minutes, 0);
+    const normName = normalizePlayerLookup(name);
+    const leagueScorer = (clubCache?.topScorers ?? []).find(
+      (s) => normalizePlayerLookup(s.player) === normName
+    );
+    const leaderAssist = (clubCache?.teamLeaders?.assists ?? []).find(
+      (a) => normalizePlayerLookup(a.player) === normName
+    );
+    const leagueAssists =
+      typeof leaderAssist?.value === 'number'
+        ? leaderAssist.value
+        : leagueScorer && leagueScorer.assists > 0
+          ? leagueScorer.assists
+          : undefined;
+    const leagueGoals =
+      leagueScorer?.goals ??
+      competitions.find((c) => c.competition.includes('الدوري المصري'))?.goals;
+
+    return {
+      filgoalId: personId,
+      name,
+      teamName: bioMap.get('النادي'),
+      nationality: bioMap.get('الجنسية'),
+      birthDate,
+      age,
+      number,
+      positionLabel: bioMap.get('المركز'),
+      status: bioMap.get('الحالة'),
+      photoUrl: `https://semedia.filgoal.com/Photos/Person/Medium/${personId}.png`,
+      matchesPlayed: totals['0'] ?? competitions.reduce((sum, c) => sum + c.matches, 0),
+      minutesPlayed,
+      goals: totals['1'] ?? competitions.reduce((sum, c) => sum + c.goals, 0),
+      yellowCards: totals['2'] ?? competitions.reduce((sum, c) => sum + c.yellowCards, 0),
+      redCards: totals['3'] ?? competitions.reduce((sum, c) => sum + c.redCards, 0),
+      leagueGoals,
+      leagueAssists,
+      assists: leagueAssists,
+      competitions,
+      sourceLabel: typeof leagueAssists === 'number' ? 'في الجول · يلا كورة' : 'في الجول',
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  app.get('/api/player', async (req: Request, res: Response) => {
+    try {
+      const idParam = String(req.query.id || '').trim();
+      const photoParam = String(req.query.photoUrl || '').trim();
+      const nameParam = String(req.query.name || '').trim();
+      const force = req.query.refresh === '1';
+
+      const personId = await resolveFilgoalPersonId({
+        id: idParam || undefined,
+        photoUrl: photoParam || undefined,
+        name: nameParam || undefined,
+      });
+      if (!personId) {
+        res.status(404).json({error: 'لا تتوفر إحصائيات تفصيلية لهذا اللاعب حالياً.'});
+        return;
+      }
+
+      const cached = playerProfileCache.get(personId);
+      if (!force && cached && Date.now() - cached.updatedAt < PLAYER_CACHE_TTL_MS) {
+        res.json(cached.data);
+        return;
+      }
+
+      const html = await fetchTextSafe(`https://www.filgoal.com/persons/${personId}/`, 9000);
+      if (!html) {
+        if (cached) {
+          res.json(cached.data);
+          return;
+        }
+        res.status(502).json({error: 'تعذر جلب إحصائيات اللاعب حالياً.'});
+        return;
+      }
+
+      const parsed = parseFilgoalPlayerHtml(personId, html);
+      if (!parsed) {
+        res.status(404).json({error: 'تعذر قراءة بيانات اللاعب من المصدر.'});
+        return;
+      }
+
+      playerProfileCache.set(personId, {data: parsed, updatedAt: Date.now()});
+      res.json(parsed);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'تعذر جلب إحصائيات اللاعب حالياً.';
+      res.status(502).json({error: message});
+    }
+  });
+
+  // ============================================================
   // Real-Time Live Match Feed (used internally for 3s alerts)
   // ============================================================
   app.get('/api/yallashoot/live', async (req: Request, res: Response) => {
@@ -5620,12 +6270,18 @@ async function startServer() {
       const home = String(req.query.home || '').trim();
       const away = String(req.query.away || '').trim();
       const statusHint = String(req.query.status || '').trim();
+      const roundHint = String(req.query.round || '').trim();
+      const competitionHint = String(req.query.competition || '').trim();
+      const expectedFotmobId = String(req.query.fotmobId || '').trim();
 
       let live = await resolveYsMatchLive({
         ysMatchId: requestedId || undefined,
         home: home || undefined,
         away: away || undefined,
         statusHint: statusHint || undefined,
+        roundHint: roundHint || undefined,
+        competitionHint: competitionHint || undefined,
+        expectedFotmobId: expectedFotmobId || undefined,
       });
 
       if (!live && !requestedId && !(home && away)) {

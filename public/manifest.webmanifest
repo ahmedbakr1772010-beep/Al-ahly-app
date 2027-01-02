@@ -7,7 +7,7 @@
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
-  "background_color": "#0D0D10",
+  "background_color": "#000000",
   "theme_color": "#C1121F",
   "lang": "ar",
   "dir": "rtl",
@@ -27,7 +27,7 @@
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-512.png?v=6",
+      "src": "/icons/icon-maskable-512.png?v=8",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

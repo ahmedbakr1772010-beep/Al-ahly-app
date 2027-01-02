@@ -104,7 +104,18 @@ export interface LineupPlayer {
   replacedPlayer?: string;
 }
 
+export interface PlayerCompetitionStat {
+  competition: string;
+  team: string;
+  minutes: number;
+  matches: number;
+  goals: number;
+  yellowCards: number;
+  redCards: number;
+}
+
 export interface PlayerSeasonProfile {
+  filgoalId?: string;
   name: string;
   shortName?: string;
   number?: number;
@@ -114,19 +125,21 @@ export interface PlayerSeasonProfile {
   teamLogo?: string;
   isAhly?: boolean;
   photoUrl?: string;
-  age: number;
+  age?: number;
   birthDate?: string;
-  nationality: string;
+  nationality?: string;
   nationalityFlag?: string;
   height?: string;
   preferredFoot?: string;
+  status?: string;
+  sourceLabel?: string;
 
-  matchesPlayed: number;
-  starts: number;
-  minutesPlayed: number;
+  matchesPlayed?: number;
+  starts?: number;
+  minutesPlayed?: number;
   rating?: number;
-  yellowCards: number;
-  redCards: number;
+  yellowCards?: number;
+  redCards?: number;
 
   // Goalkeeper Specific
   cleanSheets?: number;
@@ -139,12 +152,16 @@ export interface PlayerSeasonProfile {
   // Outfield Specific
   goals?: number;
   assists?: number;
+  leagueGoals?: number;
+  leagueAssists?: number;
   expectedGoals?: number;
   expectedAssists?: number;
   shotsOnTarget?: number;
   passAccuracy?: number;
   keyPasses?: number;
   tackles?: number;
+
+  competitions?: PlayerCompetitionStat[];
 }
 
 export interface MatchStat {
@@ -157,7 +174,11 @@ export interface MatchStat {
 export interface MatchItem {
   id: string;
   filgoalId?: string;
-  status: 'upcoming' | 'finished';
+  fotmobId?: string;
+  status: 'upcoming' | 'live' | 'finished';
+  liveMinute?: string;
+  statusText?: string;
+  matchStatusIndicator?: 1 | 2 | 3;
   competition: Competition;
   round: string;
   dateLabel: string;

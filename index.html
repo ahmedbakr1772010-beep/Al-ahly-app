@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#121216" />
+    <meta name="theme-color" content="#000000" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Al ahly" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="manifest" href="/manifest.webmanifest?v=6" />
+    <link rel="manifest" href="/manifest.webmanifest?v=8" />
     <link rel="icon" href="/favicon.ico?v=6" sizes="any" />
     <link rel="icon" type="image/png" href="/icons/icon-192.png?v=6" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png?v=6" />
@@ -28,8 +28,8 @@
             root.lang = 'en';
             root.dir = 'ltr';
           }
-          var bg = isDark ? '#0D0D10' : '#FFFFFF';
-          var barBg = isDark ? '#121216' : '#FFFFFF';
+          var bg = isDark ? '#000000' : '#FFFFFF';
+          var barBg = isDark ? '#000000' : '#FFFFFF';
           root.style.backgroundColor = bg;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', barBg);
@@ -48,7 +48,7 @@
         transition: opacity 280ms ease, visibility 280ms ease;
       }
       html.dark #boot-splash {
-        background-color: #0d0d10;
+        background-color: #000000;
       }
       #boot-splash.boot-splash-hide {
         opacity: 0;
@@ -82,7 +82,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#FFFFFF] text-[#141418] dark:bg-[#0D0D10] dark:text-[#F4F4F6] antialiased">
+  <body class="bg-[#FFFFFF] text-[#141418] dark:bg-[#000000] dark:text-[#F4F4F6] antialiased">
     <div id="boot-splash" aria-hidden="true">
       <img src="/icons/ahly-crest.png?v=6" alt="الأهلي" width="112" height="112" />
     </div>

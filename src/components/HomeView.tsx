@@ -131,7 +131,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
 
                 <div className="text-center px-1 shrink-0">
-                  {nextMatch.status === 'finished' ? (
+                  {nextMatch.status === 'live' ? (
+                    <div className="flex flex-col items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#C1121F] text-white text-[10px] font-bold whitespace-nowrap shadow-xs">
+                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                        <span className="tabular-nums">
+                          {formatTextDigits(
+                            nextMatch.liveMinute && nextMatch.liveMinute !== 'مباشر'
+                              ? language === 'ar'
+                                ? `مباشر · ${nextMatch.liveMinute}`
+                                : `LIVE · ${nextMatch.liveMinute}`
+                              : language === 'ar'
+                                ? 'مباشر الآن'
+                                : 'LIVE',
+                            numerals
+                          )}
+                        </span>
+                      </span>
+                      <div className="flex items-center justify-center gap-2 font-display text-2xl md:text-3xl font-extrabold tabular-nums">
+                        <span>{formatNum(nextMatch.homeScore ?? 0, numerals)}</span>
+                        <span className="text-white/40">-</span>
+                        <span>{formatNum(nextMatch.awayScore ?? 0, numerals)}</span>
+                      </div>
+                    </div>
+                  ) : nextMatch.status === 'finished' ? (
                     <div className="flex items-center justify-center gap-2 font-display text-2xl md:text-3xl font-extrabold tabular-nums">
                       <span>{formatNum(nextMatch.homeScore ?? 0, numerals)}</span>
                       <span className="text-white/40">-</span>

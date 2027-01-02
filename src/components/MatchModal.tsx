@@ -77,9 +77,12 @@ function normalizeChronologicalTimeline(
   };
 
   const firstHalf = nonHalf.filter((e) => e.minute <= 45).sort(sortAsc);
-  const secondHalf = nonHalf.filter((e) => e.minute >= 46).sort(sortAsc);
+  const secondHalf = nonHalf.filter((e) => e.minute >= 46 && e.minute <= 90).sort(sortAsc);
+  const extraTime = nonHalf.filter((e) => e.minute > 90).sort(sortAsc);
 
-  const showSecondHalf = isFinished || secondHalf.length > 0 || hasRawSecondHalf || hasRawFullTime;
+  const hasExtraTime = extraTime.length > 0;
+  const showSecondHalf =
+    isFinished || secondHalf.length > 0 || hasExtraTime || hasRawSecondHalf || hasRawFullTime;
   const showHalfTime = showSecondHalf || hasRawHalfTime;
   const showKickoff = isFinished || firstHalf.length > 0 || showHalfTime || hasRawKickoff;
   const showFullTime = isFinished || hasRawFullTime;
@@ -112,9 +115,24 @@ function normalizeChronologicalTimeline(
     });
   }
   out.push(...secondHalf);
-  if (showFullTime) {
+  if (hasExtraTime) {
     out.push({
       minute: 90,
+      type: 'half',
+      teamSide: 'neutral',
+      player: isAr ? 'نهاية الوقت الأصلي' : 'End of 90\'',
+    });
+    out.push({
+      minute: 91,
+      type: 'half',
+      teamSide: 'neutral',
+      player: isAr ? 'الأشواط الإضافية' : 'Extra Time',
+    });
+    out.push(...extraTime);
+  }
+  if (showFullTime) {
+    out.push({
+      minute: hasExtraTime ? 120 : 90,
       type: 'half',
       teamSide: 'neutral',
       player: isAr ? 'نهاية المباراة' : 'Full Time',
@@ -131,6 +149,7 @@ interface MatchModalProps {
   nowMs: number;
   refreshSignal?: number;
   scorers?: ScorerRow[];
+  onMatchDetailUpdate?: (matchId: string, detail: MatchDetailApiResponse) => void;
   onClose: () => void;
 }
 
@@ -576,6 +595,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
   nowMs,
   refreshSignal = 0,
   scorers,
+  onMatchDetailUpdate,
   onClose,
 }) => {
   const t = STRINGS[language];
@@ -584,6 +604,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
   const [tab, setTab] = useState<MatchModalTab>(initialTab);
   const [detail, setDetail] = useState<MatchDetailApiResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState(false);
   const [playHighlightVideo, setPlayHighlightVideo] = useState(false);
   const [selectedPlayerProfile, setSelectedPlayerProfile] = useState<PlayerSeasonProfile | null>(null);
 
@@ -613,14 +634,28 @@ export const MatchModal: React.FC<MatchModalProps> = ({
   }, [match?.id, initialTab]);
 
   const fetchMatchDetail = (filgoalId: string, refresh: boolean, isCancelled?: () => boolean) => {
-    if (!refresh) setLoadingDetail(true);
+    if (!refresh) {
+      setLoadingDetail(true);
+      setDetailError(false);
+    }
     fetch(`/api/match/${encodeURIComponent(filgoalId)}${refresh ? '?refresh=1' : ''}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data: MatchDetailApiResponse | null) => {
-        if ((!isCancelled || !isCancelled()) && data) setDetail(data);
+        if (isCancelled && isCancelled()) return;
+        if (data) {
+          setDetail(data);
+          setDetailError(false);
+          if (match?.id && onMatchDetailUpdate) {
+            onMatchDetailUpdate(match.id, data);
+          }
+        } else if (!refresh) {
+          setDetailError(true);
+        }
       })
       .catch(() => {
-        // Keep base match info gracefully
+        if ((!isCancelled || !isCancelled()) && !refresh) {
+          setDetailError(true);
+        }
       })
       .finally(() => {
         if ((!isCancelled || !isCancelled()) && !refresh) setLoadingDetail(false);
@@ -637,12 +672,13 @@ export const MatchModal: React.FC<MatchModalProps> = ({
 
     fetchMatchDetail(filgoalId, false, () => cancelled);
 
-    // Poll every 20s if match is within active live window (-90m to +150m of kickoff)
+    // Poll every 5s if match is live or within active window (-120m to +185m of kickoff)
     const kickoffMs = match.isoDate ? new Date(match.isoDate).getTime() : NaN;
     const isNearLive =
-      Number.isFinite(kickoffMs) &&
-      Date.now() >= kickoffMs - 90 * 60 * 1000 &&
-      Date.now() <= kickoffMs + 150 * 60 * 1000;
+      match.status === 'live' ||
+      (Number.isFinite(kickoffMs) &&
+        Date.now() >= kickoffMs - 120 * 60 * 1000 &&
+        Date.now() <= kickoffMs + 185 * 60 * 1000);
 
     const pollId = isNearLive
       ? window.setInterval(() => fetchMatchDetail(filgoalId, true, () => cancelled), 5 * 1000)
@@ -652,7 +688,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
       cancelled = true;
       if (pollId) window.clearInterval(pollId);
     };
-  }, [match?.filgoalId, match?.isoDate]);
+  }, [match?.filgoalId, match?.isoDate, match?.status]);
 
   useEffect(() => {
     if (!match?.filgoalId || refreshSignal === 0) return;
@@ -670,16 +706,32 @@ export const MatchModal: React.FC<MatchModalProps> = ({
 
   if (!match) return null;
 
-  const isUpcoming = match.status === 'upcoming';
-  const countdown = isUpcoming ? getCountdownParts(match.isoDate, nowMs) : null;
-
   const homeScore = detail?.homeScore ?? match.homeScore;
   const awayScore = detail?.awayScore ?? match.awayScore;
   const rawEvents = (detail?.events?.length ? detail.events : match.events) ?? [];
   const isMatchFinished =
-    !isUpcoming ||
     detail?.matchStatusIndicator === 3 ||
+    match.status === 'finished' ||
+    /انتهت|نهاية المباراة/i.test(detail?.matchStatusName || '') ||
     rawEvents.some((e) => e.type === 'half' && /انتهت|نهاية المباراة/i.test(e.player));
+  const isLive =
+    !isMatchFinished &&
+    (detail?.matchStatusIndicator === 2 ||
+      detail?.isLive === true ||
+      match.status === 'live' ||
+      Boolean(detail?.liveMinute && detail.liveMinute !== 'انتهت'));
+  const isUpcoming = !isLive && !isMatchFinished;
+  const countdown = isUpcoming ? getCountdownParts(match.isoDate, nowMs) : null;
+  const liveClockLabel = (() => {
+    const raw =
+      detail?.liveMinute ||
+      match.liveMinute ||
+      detail?.matchStatusName ||
+      match.statusText ||
+      (language === 'ar' ? 'مباشر' : 'LIVE');
+    if (raw === 'انتهت') return t.fullTime;
+    return formatTextDigits(raw, numerals);
+  })();
   const events = normalizeChronologicalTimeline(rawEvents, isMatchFinished, language);
   const highlightVideo = detail?.highlightVideo ?? match.highlightVideo;
   const stats = (detail?.stats?.length ? detail.stats : match.stats) ?? [];
@@ -770,6 +822,23 @@ export const MatchModal: React.FC<MatchModalProps> = ({
                   {formatTextDigits(match.timeLabel, numerals)}
                 </div>
               </div>
+            ) : isLive ? (
+              <div className="space-y-2 flex flex-col items-center">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#C1121F] text-white text-xs font-bold shadow-sm whitespace-nowrap">
+                  <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                  <span className="tabular-nums">
+                    {language === 'ar' ? `مباشر · ${liveClockLabel}` : `LIVE · ${liveClockLabel}`}
+                  </span>
+                </div>
+                {detail?.matchStatusName &&
+                  detail.matchStatusName !== detail.liveMinute &&
+                  !/مباشر/.test(detail.matchStatusName) && (
+                    <div className="text-[11px] font-medium text-[#E2C275] whitespace-nowrap">
+                      {detail.matchStatusName}
+                    </div>
+                  )}
+                <div className="text-lg font-bold text-white/50">-</div>
+              </div>
             ) : (
               <div className="space-y-1.5">
                 <div className="text-lg font-bold text-white/50">-</div>
@@ -843,6 +912,22 @@ export const MatchModal: React.FC<MatchModalProps> = ({
 
       {/* Page Body Card */}
       <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 md:p-7 space-y-6">
+        {detailError && match.filgoalId && (
+          <div className="rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-red-900 dark:text-red-200">
+            <span>
+              {language === 'ar'
+                ? 'تعذر تحميل تفاصيل المباراة حالياً.'
+                : 'Could not load match details right now.'}
+            </span>
+            <button
+              type="button"
+              onClick={() => fetchMatchDetail(match.filgoalId!, true)}
+              className="px-3 py-1.5 rounded-lg bg-[#C1121F] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {language === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+            </button>
+          </div>
+        )}
         {/* 1. DETAILS */}
         {tab === 'details' && (
           <div className="space-y-5">

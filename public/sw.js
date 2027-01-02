@@ -1,6 +1,7 @@
-const CACHE_NAME = 'ahly-portal-v17';
+const CACHE_NAME = 'ahly-portal-v21';
 const DEFAULT_ICON = '/icons/icon-192.png?v=6';
 const DEFAULT_BADGE = '/icons/ahly-crest.png?v=6';
+const EMPTY_ICON = '/icons/empty-192.png?v=1';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -8,7 +9,7 @@ self.addEventListener('install', (event) => {
     caches
       .open(CACHE_NAME)
       .then((cache) =>
-        cache.addAll(['/', DEFAULT_BADGE, DEFAULT_ICON]).catch(() => {})
+        cache.addAll(['/', DEFAULT_BADGE, DEFAULT_ICON, EMPTY_ICON]).catch(() => {})
       )
   );
 });
@@ -93,8 +94,8 @@ self.addEventListener('push', (event) => {
 
   const options = {
     body,
+    icon: safeAssetUrl(payload.icon, EMPTY_ICON),
     badge: safeAssetUrl(payload.badge, DEFAULT_BADGE),
-    icon: safeAssetUrl(payload.icon, DEFAULT_ICON),
     tag,
     renotify: Boolean(payload.renotify ?? true),
     vibrate: Array.isArray(payload.vibrate) ? payload.vibrate : [150, 80, 150],
@@ -119,7 +120,7 @@ self.addEventListener('push', (event) => {
       self.registration
         .showNotification(title, {
           body,
-          icon: DEFAULT_ICON,
+          icon: EMPTY_ICON,
           badge: DEFAULT_BADGE,
           tag,
           renotify: true,
