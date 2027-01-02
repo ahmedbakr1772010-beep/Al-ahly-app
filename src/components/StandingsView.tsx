@@ -106,19 +106,19 @@ const StandingsTableCard: React.FC<StandingsTableProps> = ({
   numerals,
   language,
 }) => (
-  <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl overflow-hidden">
-    <div className="px-5 py-4 border-b border-[#EFEFF3] dark:border-white/[0.07] flex items-center justify-between gap-3">
+  <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl overflow-hidden shadow-xs">
+    <div className="px-5 py-4 border-b border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7] dark:bg-[#200B0F] flex items-center justify-between gap-3">
       <div>
-        <h2 className="font-display text-base font-bold text-[#141418] dark:text-white flex items-center gap-2 flex-wrap">
+        <h2 className="font-display text-base font-bold text-[#1A1112] dark:text-white flex items-center gap-2 flex-wrap">
           <span>{title}</span>
           {badgeText && (
-            <span className="text-[11px] font-bold text-[#C1121F] dark:text-[#FF9AA2] bg-[#C1121F]/10 dark:bg-[#C1121F]/20 px-2 py-0.5 rounded-md">
+            <span className="text-[11px] font-bold text-[#C1121F] dark:text-[#E2C275] bg-[#C1121F]/10 dark:bg-[#C49A3A]/18 border border-transparent dark:border-[#C49A3A]/30 px-2 py-0.5 rounded-md">
               {badgeText}
             </span>
           )}
         </h2>
         {subtitle && (
-          <p className="text-xs text-[#6A6A79] dark:text-[#9898A8] mt-0.5 tabular-nums">
+          <p className="text-xs text-[#755F61] dark:text-[#B49A9E] mt-0.5 tabular-nums">
             {subtitle}
           </p>
         )}
@@ -128,7 +128,7 @@ const StandingsTableCard: React.FC<StandingsTableProps> = ({
     <div className="overflow-x-auto">
       <table className="w-full text-sm min-w-[600px]">
         <thead>
-          <tr className="text-xs text-[#6A6A79] dark:text-[#9898A8] border-b border-[#ECECF0] dark:border-white/[0.08] bg-[#FAFAFC] dark:bg-white/[0.02]">
+          <tr className="text-xs text-[#755F61] dark:text-[#B49A9E] border-b border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7] dark:bg-[#1B090C]">
             <th className="py-3 px-4 text-start font-medium w-10">#</th>
             <th className="py-3 px-2 text-start font-medium">
               {language === 'ar' ? 'الفريق' : 'Team'}
@@ -159,7 +159,7 @@ const StandingsTableCard: React.FC<StandingsTableProps> = ({
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#F0F0F4] dark:divide-white/[0.06]">
+        <tbody className="divide-y divide-[#F3EAEA] dark:divide-white/[0.06]">
           {rows.map((row) => {
             const gd = row.goalsFor - row.goalsAgainst;
             return (
@@ -167,11 +167,17 @@ const StandingsTableCard: React.FC<StandingsTableProps> = ({
                 key={`${title}-${row.position}-${row.team.name}`}
                 className={
                   row.team.isAhly
-                    ? 'bg-[#C1121F]/[0.06] dark:bg-[#C1121F]/[0.15]'
-                    : 'hover:bg-[#FAFAFC] dark:hover:bg-white/[0.02]'
+                    ? 'bg-gradient-to-l from-[#C1121F]/[0.12] via-[#C1121F]/[0.06] to-transparent dark:from-[#C1121F]/[0.30] dark:via-[#C1121F]/[0.14] dark:to-transparent'
+                    : 'hover:bg-[#FCF7F7] dark:hover:bg-white/[0.025]'
                 }
               >
-                <td className="py-3.5 px-4 tabular-nums font-bold text-xs text-[#555563] dark:text-[#B4B4C2]">
+                <td
+                  className={`py-3.5 px-4 tabular-nums font-bold text-xs ${
+                    row.team.isAhly
+                      ? 'text-[#B88A1F] dark:text-[#E2C275]'
+                      : 'text-[#6A5457] dark:text-[#C0A9AC]'
+                  }`}
+                >
                   {formatNum(row.position, numerals)}
                 </td>
                 <td className="py-3.5 px-2">
@@ -231,7 +237,7 @@ const StandingsTableCard: React.FC<StandingsTableProps> = ({
       </table>
     </div>
 
-    <div className="px-5 py-3.5 border-t border-[#EFEFF3] dark:border-white/[0.07] text-xs text-[#666675] dark:text-[#9E9EAE]">
+    <div className="px-5 py-3.5 border-t border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7]/60 dark:bg-[#1B090C]/60 text-xs text-[#755F61] dark:text-[#B49A9E]">
       {footerText}
     </div>
   </div>
@@ -278,7 +284,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex p-1 bg-[#EAEAEF] dark:bg-white/[0.08] rounded-xl w-full md:w-auto overflow-x-auto no-scrollbar">
+        <div className="inline-flex p-1 bg-[#F2E9E9] dark:bg-[#230B10] border border-[#E5D4D4] dark:border-[#C1121F]/22 rounded-xl w-full md:w-auto overflow-x-auto no-scrollbar">
           {[
             {id: 'league' as const, label: t.leagueTab},
             {id: 'africa' as const, label: t.confedTab},
@@ -290,8 +296,8 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
               onClick={() => setTab(item.id)}
               className={`flex-1 md:flex-initial min-h-[40px] px-4 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 tab === item.id
-                  ? 'bg-white dark:bg-[#1E1E25] text-[#C1121F] dark:text-white shadow-xs'
-                  : 'text-[#585866] dark:text-[#AEAEBC] hover:text-[#141418] dark:hover:text-white'
+                  ? 'bg-white dark:bg-[#C1121F] text-[#C1121F] dark:text-white shadow-xs'
+                  : 'text-[#6A5255] dark:text-[#C8B2B5] hover:text-[#1A1112] dark:hover:text-white'
               }`}
             >
               {item.label}
@@ -314,12 +320,12 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
       )}
 
       {tab === 'scorers' ? (
-        <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#EFEFF3] dark:border-white/[0.07]">
-            <h2 className="font-display text-base font-bold text-[#141418] dark:text-white">
+        <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-5 py-4 border-b border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7] dark:bg-[#200B0F]">
+            <h2 className="font-display text-base font-bold text-[#1A1112] dark:text-white">
               {language === 'ar' ? 'قائمة هدافي الأهلي' : 'Al Ahly Top Scorers'}
             </h2>
-            <p className="text-xs text-[#6A6A79] dark:text-[#9898A8] mt-0.5">
+            <p className="text-xs text-[#755F61] dark:text-[#B49A9E] mt-0.5">
               {language === 'ar'
                 ? 'ترتيب لاعبي الأهلي الأكثر تسجيلاً وصناعة للأهداف هذا الموسم'
                 : 'Al Ahly players ranked by goals and assists this season'}
@@ -328,7 +334,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-xs text-[#6A6A79] dark:text-[#9898A8] border-b border-[#ECECF0] dark:border-white/[0.08] bg-[#FAFAFC] dark:bg-white/[0.02]">
+                <tr className="text-xs text-[#755F61] dark:text-[#B49A9E] border-b border-[#EFE3E3] dark:border-[#C1121F]/16 bg-[#FCF7F7] dark:bg-[#1B090C]">
                   <th className="py-3.5 px-4 text-start font-medium w-14">
                     {language === 'ar' ? 'المركز' : '#'}
                   </th>

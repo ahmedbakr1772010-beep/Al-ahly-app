@@ -63,7 +63,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
       )}
 
       {news.length === 0 ? (
-        <div className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-10 text-center">
+        <div className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-10 text-center">
           <p className="font-display font-bold text-base text-[#141418] dark:text-white">
             {language === 'ar' ? 'لا توجد أخبار متاحة حالياً' : 'No news articles available right now'}
           </p>
@@ -81,9 +81,9 @@ export const NewsView: React.FC<NewsViewProps> = ({
                   onSelectArticle(lead);
                 }
               }}
-              className="group bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch cursor-pointer"
+              className="group bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 hover:border-[#C49A3A]/60 rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch cursor-pointer transition-colors"
             >
-              <div className="relative lg:col-span-6 aspect-[16/10] lg:aspect-auto bg-[#15151A] overflow-hidden">
+              <div className="relative lg:col-span-6 aspect-[16/10] lg:aspect-auto bg-[#1D0B0E] overflow-hidden">
                 <SafeImage
                   src={lead.image}
                   alt={lead.imageAlt || lead.title}
@@ -154,11 +154,11 @@ export const NewsView: React.FC<NewsViewProps> = ({
                       onSelectArticle(article);
                     }
                   }}
-                  className="group bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl overflow-hidden flex flex-col justify-between cursor-pointer"
+                  className="group bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 hover:border-[#C49A3A]/55 rounded-2xl overflow-hidden flex flex-col justify-between cursor-pointer transition-colors"
                 >
                   <div>
                     {article.image && (
-                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#18181D]">
+                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#1D0B0E]">
                         <SafeImage
                           src={article.image}
                           alt={article.imageAlt || article.title}
@@ -204,7 +204,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
                       </p>
                     </div>
                   </div>
-                  <div className="px-5 py-3.5 border-t border-[#F1F1F5] dark:border-white/[0.06] flex items-center justify-between text-xs text-[#6E6E7D] dark:text-[#9494A4]">
+                  <div className="px-5 py-3.5 border-t border-[#F2E9E9] dark:border-[#C1121F]/16 flex items-center justify-between text-xs text-[#755F61] dark:text-[#B49A9E]">
                     <span>{article.sourceName || article.author}</span>
                     <span className="tabular-nums">
                       {formatNum(article.readTimeMinutes, numerals)} {language === 'ar' ? 'د قراءة' : 'min'}

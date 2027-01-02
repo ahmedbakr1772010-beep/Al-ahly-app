@@ -93,7 +93,7 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-2 min-h-[42px] px-4 rounded-xl bg-white dark:bg-[#17171C] border border-[#E2E2E8] dark:border-white/[0.1] text-sm font-semibold text-[#141418] dark:text-white hover:border-[#C1121F]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 min-h-[42px] px-4 rounded-xl bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/24 text-sm font-semibold text-[#141418] dark:text-white hover:border-[#C1121F]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <BackIcon className="w-4 h-4" />
           <span>{isRtl ? 'رجوع' : 'Back'}</span>
@@ -114,7 +114,7 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
             className={`min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
               isSaved
                 ? 'text-[#C1121F] bg-[#C1121F]/8 border-[#C1121F]/30'
-                : 'bg-white dark:bg-[#17171C] border-[#E2E2E8] dark:border-white/[0.1] text-[#52525E] dark:text-[#B4B4C2] hover:border-[#C1121F]/50'
+                : 'bg-white dark:bg-[#170A0D] border-[#E8DADA] dark:border-[#C1121F]/24 text-[#52525E] dark:text-[#B4B4C2] hover:border-[#C1121F]/50'
             }`}
             aria-label={isSaved ? 'إزالة من المحفوظات' : 'حفظ للمفضلة'}
           >
@@ -123,7 +123,7 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
           <button
             type="button"
             onClick={handleShare}
-            className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bg-white dark:bg-[#17171C] border border-[#E2E2E8] dark:border-white/[0.1] text-[#52525E] dark:text-[#B4B4C2] hover:border-[#C1121F]/50 transition-colors cursor-pointer"
+            className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/24 text-[#52525E] dark:text-[#B4B4C2] hover:border-[#C1121F]/50 transition-colors cursor-pointer"
             aria-label={language === 'ar' ? 'نسخ العنوان' : 'Copy title'}
           >
             {copied ? <Check className="w-4.5 h-4.5 text-emerald-600" /> : <Share2 className="w-4.5 h-4.5" />}
@@ -132,9 +132,9 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
       </div>
 
       {/* Dedicated Full-Page Article / Story Card */}
-      <article className="bg-white dark:bg-[#17171C] text-[#141418] dark:text-[#F4F4F6] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl md:rounded-3xl overflow-hidden shadow-xs">
+      <article className="bg-white dark:bg-[#170A0D] text-[#1A1112] dark:text-[#F8F0F0] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl md:rounded-3xl overflow-hidden shadow-xs">
         {image && (
-          <div className="relative aspect-[16/9] w-full bg-[#141418] overflow-hidden">
+          <div className="relative aspect-[16/9] w-full bg-[#1D0B0E] overflow-hidden">
             <SafeImage
               src={image}
               alt={imageAlt}
@@ -191,7 +191,7 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
           </div>
 
           {story?.quote && (
-            <blockquote className="my-6 p-5 rounded-xl bg-[#F7F6F4] dark:bg-white/[0.04] border border-[#E9E6E0] dark:border-white/[0.08]">
+            <blockquote className="my-6 p-5 rounded-xl bg-[#FFFBF3] dark:bg-[#23140A] border border-[#E7D6B9] dark:border-[#C49A3A]/30">
               <p className="font-display text-[17px] font-semibold leading-[1.7] text-[#1A1A1F] dark:text-[#F2F2F5] mb-2">
                 «{story.quote.text}»
               </p>
@@ -277,7 +277,7 @@ export const ArticleModal: React.FC<ArticleModalProps> = ({
 
         {/* Bottom navigation for club stories */}
         {story && (onPrevStory || onNextStory) && (
-          <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-[#E8E8EC] dark:border-white/[0.08] bg-[#FAFAFB] dark:bg-[#111115]">
+          <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-[#EFE3E3] dark:border-[#C1121F]/20 bg-[#FCF7F7] dark:bg-[#1D0A0E]">
             <button
               type="button"
               onClick={onPrevStory}

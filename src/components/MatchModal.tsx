@@ -207,7 +207,7 @@ const EventBadgeIcon: React.FC<{type: MatchEventType}> = ({type}) => {
     return (
       <span className="relative w-7 h-7 rounded-full bg-red-500/12 flex items-center justify-center shrink-0">
         <SoccerBallIcon className="w-4 h-4 opacity-75" />
-        <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 rounded-full bg-[#DC2626] text-white text-[9px] font-black leading-none flex items-center justify-center ring-1 ring-white dark:ring-[#17171C]">
+        <span className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 rounded-full bg-[#DC2626] text-white text-[9px] font-black leading-none flex items-center justify-center ring-1 ring-white dark:ring-[#170A0D]">
           ✕
         </span>
       </span>
@@ -504,12 +504,12 @@ const BenchList: React.FC<{
   });
 
   return (
-    <div className="rounded-2xl border border-[#E6E6EB] dark:border-white/[0.08] bg-[#FAFAFC] dark:bg-white/[0.025] p-4 space-y-3">
+    <div className="rounded-2xl border border-[#E8DADA] dark:border-[#C1121F]/22 bg-[#FCF7F7] dark:bg-[#1C0B0E] p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="font-display text-xs sm:text-sm font-bold text-[#141418] dark:text-white">
+        <h4 className="font-display text-xs sm:text-sm font-bold text-[#1A1112] dark:text-white">
           {isAr ? `البدلاء — ${teamName}` : `Substitutes — ${teamName}`}
         </h4>
-        <span className="text-[11px] font-semibold text-[#6E6E7D] dark:text-[#9E9EAE] tabular-nums">
+        <span className="text-[11px] font-semibold text-[#755F61] dark:text-[#B49A9E] tabular-nums">
           {formatNum(sorted.length, numerals)} {isAr ? 'لاعب' : 'players'}
         </span>
       </div>
@@ -528,10 +528,10 @@ const BenchList: React.FC<{
               type="button"
               onClick={() => onSelectPlayer?.(p)}
               key={`${p.name}-${idx}`}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 border text-start cursor-pointer hover:border-[#C1121F]/50 hover:shadow-sm transition-all ${
+              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 border text-start cursor-pointer hover:border-[#C49A3A]/60 hover:shadow-sm transition-all ${
                 entered
                   ? 'bg-emerald-500/[0.07] dark:bg-emerald-500/[0.1] border-emerald-500/30'
-                  : 'bg-white dark:bg-[#17171C] border-[#ECECF2] dark:border-white/[0.06]'
+                  : 'bg-white dark:bg-[#15080B] border-[#EFE3E3] dark:border-[#C1121F]/16'
               }`}
             >
               <PlayerRowAvatar name={p.name} photoUrl={p.photoUrl} />
@@ -777,13 +777,13 @@ export const MatchModal: React.FC<MatchModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center gap-2 min-h-[42px] px-4 rounded-xl bg-white dark:bg-[#17171C] border border-[#E2E2E8] dark:border-white/[0.1] text-sm font-semibold text-[#141418] dark:text-white hover:border-[#C1121F]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 min-h-[42px] px-4 rounded-xl bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/24 text-sm font-semibold text-[#1A1112] dark:text-white hover:border-[#C49A3A]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <BackIcon className="w-4 h-4" />
           <span>{isRtl ? 'رجوع' : 'Back'}</span>
         </button>
 
-        <div className="text-xs font-medium text-[#5F5F6D] dark:text-[#A4A4B2] truncate text-center flex-1">
+        <div className="text-xs font-medium text-[#6F5A5D] dark:text-[#C0A9AC] truncate text-center flex-1">
           {match.competition} · {formatTextDigits(round, numerals)}
         </div>
 
@@ -791,12 +791,14 @@ export const MatchModal: React.FC<MatchModalProps> = ({
       </div>
 
       {/* Full-Width Hero Scoreboard Band — Non-reversed scores pinned inside each team column */}
-      <section className="rounded-2xl md:rounded-3xl overflow-hidden bg-gradient-to-br from-[#0B0607] via-[#1C070A] to-[#7D0B14] text-white px-5 py-7 md:px-10 md:py-10 shadow-sm">
-        <div className="text-center text-xs font-semibold text-[#E2C275] mb-5">
+      <section className="relative rounded-2xl md:rounded-3xl overflow-hidden bg-gradient-to-br from-[#120406] via-[#3A070E] to-[#9E0C17] text-white px-5 py-7 md:px-10 md:py-10 ahly-star-glow border border-[#C49A3A]/35">
+        <div className="pointer-events-none absolute inset-0 ahly-kit-stripe" aria-hidden="true" />
+        <div className="pointer-events-none absolute top-0 inset-x-0 h-[2px] ahly-gold-line" aria-hidden="true" />
+        <div className="relative z-10 text-center text-xs font-semibold text-[#E2C275] mb-5">
           {match.competition} · {formatTextDigits(round, numerals)}
         </div>
 
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 md:gap-8">
+        <div className="relative z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-4 md:gap-8">
           <div className="flex flex-col items-center gap-3 text-center min-w-0">
             <ClubBadge team={match.homeTeam} size="lg" />
             <span className="font-display font-bold text-base md:text-xl leading-tight">
@@ -866,7 +868,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
         </div>
 
         {isUpcoming && countdown && !countdown.isPast && (
-          <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-4 gap-3 text-center max-w-md mx-auto">
+          <div className="relative z-10 mt-6 pt-5 border-t border-white/15 grid grid-cols-4 gap-3 text-center max-w-md mx-auto">
             {[
               {label: t.day, value: countdown.days},
               {label: t.hour, value: countdown.hours},
@@ -885,7 +887,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
       </section>
 
       {/* 4 Dedicated Page Tabs: Details | Events & Highlights | Lineup | Stats & Ratings */}
-      <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-[#EAEAEF] dark:bg-white/[0.08] overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-[#F2E9E9] dark:bg-[#230B10] border border-[#E5D4D4] dark:border-[#C1121F]/22 overflow-x-auto no-scrollbar">
         {[
           {id: 'details' as const, label: t.details},
           {id: 'events' as const, label: t.eventsAndHighlights},
@@ -898,8 +900,8 @@ export const MatchModal: React.FC<MatchModalProps> = ({
             onClick={() => setTab(item.id)}
             className={`flex-1 min-h-[42px] px-4 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               tab === item.id
-                ? 'bg-white dark:bg-[#1E1E25] text-[#C1121F] dark:text-white shadow-xs'
-                : 'text-[#5A5A68] dark:text-[#A0A0B0] hover:text-[#141418] dark:hover:text-white'
+                ? 'bg-white dark:bg-[#C1121F] text-[#C1121F] dark:text-white shadow-xs'
+                : 'text-[#6A5255] dark:text-[#C8B2B5] hover:text-[#1A1112] dark:hover:text-white'
             }`}
           >
             {item.label}
@@ -911,7 +913,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
       </div>
 
       {/* Page Body Card */}
-      <section className="bg-white dark:bg-[#17171C] border border-[#E6E6EB] dark:border-white/[0.08] rounded-2xl p-5 md:p-7 space-y-6">
+      <section className="bg-white dark:bg-[#170A0D] border border-[#E8DADA] dark:border-[#C1121F]/22 rounded-2xl p-5 md:p-7 space-y-6 shadow-xs">
         {detailError && match.filgoalId && (
           <div className="rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-red-900 dark:text-red-200">
             <span>
@@ -1162,7 +1164,7 @@ export const MatchModal: React.FC<MatchModalProps> = ({
                         </button>
                       )}
                     </div>
-                    <div className="px-4 py-3 bg-[#FAFAFC] dark:bg-[#141419] text-xs md:text-sm font-semibold text-[#141418] dark:text-[#F2F2F6] leading-snug">
+                    <div className="px-4 py-3 bg-[#FCF7F7] dark:bg-[#1E0B0E] text-xs md:text-sm font-semibold text-[#1A1112] dark:text-[#F8F0F0] leading-snug">
                       {formatTextDigits(highlightVideo.title, numerals)}
                     </div>
                   </div>

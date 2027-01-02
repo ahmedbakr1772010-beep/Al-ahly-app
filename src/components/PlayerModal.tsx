@@ -101,11 +101,13 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
       aria-label={merged.name}
     >
       <div
-        className="w-full max-w-lg rounded-3xl bg-[#0F0F13] text-white border border-white/10 shadow-2xl overflow-hidden animate-slide-up flex flex-col max-h-[88dvh]"
+        className="w-full max-w-lg rounded-3xl bg-[#130709] text-white border border-[#C49A3A]/30 shadow-2xl overflow-hidden animate-slide-up flex flex-col max-h-[88dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header / Hero with Real Player Photo & Jersey */}
-        <div className="relative bg-gradient-to-b from-[#C1121F]/30 via-[#16161D] to-[#0F0F13] p-5 sm:p-6 border-b border-white/10">
+        <div className="relative bg-gradient-to-b from-[#6B0B14]/75 via-[#26090D] to-[#130709] p-5 sm:p-6 border-b border-[#C1121F]/25">
+          <div className="pointer-events-none absolute inset-0 ahly-kit-stripe opacity-60" aria-hidden="true" />
+          <div className="pointer-events-none absolute top-0 inset-x-0 h-[2px] ahly-gold-line" aria-hidden="true" />
           <button
             type="button"
             onClick={onClose}
@@ -115,8 +117,8 @@ export const PlayerModal: React.FC<PlayerModalProps> = ({
             <X className="w-5 h-5" />
           </button>
 
-          <div className="flex items-center gap-4">
-            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-br from-[#1E1E26] to-[#121218] border-2 border-[#C1121F]/60 overflow-hidden flex items-center justify-center shrink-0 shadow-xl">
+          <div className="relative z-10 flex items-center gap-4">
+            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-br from-[#2B0C11] to-[#140709] border-2 border-[#C49A3A]/55 overflow-hidden flex items-center justify-center shrink-0 shadow-xl">
               {merged.photoUrl ? (
                 <img
                   src={merged.photoUrl}

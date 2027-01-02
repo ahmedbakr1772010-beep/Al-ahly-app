@@ -320,8 +320,8 @@ export default function App() {
   // Sync dark mode, lang, dir, theme-color & document background
   useEffect(() => {
     const isDark = settings.theme === 'dark';
-    const bg = isDark ? '#000000' : '#FFFFFF';
-    const barBg = isDark ? '#000000' : '#FFFFFF';
+    const bg = isDark ? '#0B0406' : '#FAF6F6';
+    const barBg = isDark ? '#26060A' : '#FFFFFF';
     document.documentElement.classList.toggle('dark', isDark);
     document.documentElement.style.backgroundColor = bg;
     const themeMeta = document.querySelector('meta[name="theme-color"]');
@@ -1922,7 +1922,7 @@ export default function App() {
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className="min-h-dvh bg-[#F6F6F7] text-[#141418] dark:bg-[#000000] dark:text-[#F4F4F6] flex flex-col overscroll-y-none"
+      className="min-h-dvh ahly-app-bg text-[#1A1112] dark:text-[#F8F2F2] flex flex-col overscroll-y-none"
     >
       {/* Pull-to-refresh Indicator */}
       {(pullDistance > 0 || isPullRefreshing) && (
@@ -1930,7 +1930,7 @@ export default function App() {
           className="fixed top-[58px] md:top-[74px] inset-x-0 z-40 flex justify-center pointer-events-none transition-transform duration-150"
           style={{transform: `translateY(${Math.min(pullDistance, 64)}px)`}}
         >
-          <div className="w-10 h-10 rounded-full bg-white dark:bg-[#1E1E25] border border-[#E6E6EB] dark:border-white/[0.12] shadow-lg flex items-center justify-center text-[#C1121F]">
+          <div className="w-10 h-10 rounded-full bg-white dark:bg-[#220B0F] border border-[#E6D5D5] dark:border-[#C49A3A]/35 shadow-lg flex items-center justify-center text-[#C1121F]">
             <RefreshCw
               className={`w-5 h-5 transition-transform ${
                 isPullRefreshing ? 'animate-spin' : ''
@@ -1947,7 +1947,7 @@ export default function App() {
 
 
       {/* Top Header */}
-      <header className="sticky top-0 z-30 pt-safe bg-white dark:bg-[#121216] border-b border-[#E5E5EB] dark:border-white/[0.08]">
+      <header className="sticky top-0 z-30 pt-safe bg-white/95 dark:bg-gradient-to-b dark:from-[#3D070E]/96 dark:to-[#1A0508]/96 backdrop-blur-md">
         <div className="max-w-7xl mx-auto h-[52px] md:h-[68px] px-4 md:px-6 flex items-center justify-between gap-8">
           <button
             type="button"
@@ -1973,13 +1973,13 @@ export default function App() {
                   onClick={() => navigate(item.id)}
                   className={`relative py-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active
-                      ? 'text-[#C1121F]'
-                      : 'text-[#4E4E5C] dark:text-[#B4B4C2] hover:text-[#141418] dark:hover:text-white'
+                      ? 'text-[#C1121F] dark:text-[#E2C275]'
+                      : 'text-[#5A4648] dark:text-[#D5C3C5] hover:text-[#1A1112] dark:hover:text-white'
                   }`}
                 >
                   {item.label}
                   {active && (
-                    <span className="absolute inset-x-0 -bottom-[20px] h-[2px] bg-[#C1121F]" />
+                    <span className="absolute inset-x-0 -bottom-[20px] h-[2px] bg-gradient-to-r from-[#C1121F] via-[#E2C275] to-[#C1121F]" />
                   )}
                 </button>
               );
@@ -1990,7 +1990,7 @@ export default function App() {
             <button
               type="button"
               onClick={openSavedInMore}
-              className="hidden md:inline-flex items-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#C1121F] hover:bg-[#9E0E19] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden md:inline-flex items-center gap-2 min-h-[40px] px-4 rounded-xl bg-gradient-to-l from-[#C1121F] to-[#980C17] hover:from-[#D01725] hover:to-[#A60D19] text-white border border-[#C49A3A]/35 text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
             >
               <Bookmark className="w-3.5 h-3.5" />
               <span>{t.saved}</span>
@@ -1998,13 +1998,14 @@ export default function App() {
             <button
               type="button"
               onClick={openSavedInMore}
-              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#3E3E4B] dark:text-[#DCDCE6] hover:bg-[#F2F2F6] dark:hover:bg-white/[0.08] cursor-pointer"
+              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#4A3235] dark:text-[#F0E2E3] hover:bg-[#C1121F]/10 dark:hover:bg-white/[0.08] cursor-pointer"
               aria-label={t.saved}
             >
               <Bookmark className="w-5 h-5" />
             </button>
           </div>
         </div>
+        <div className="h-[1.5px] w-full ahly-gold-line" aria-hidden="true" />
       </header>
 
       {/* Main Content — Dedicated full-page reader for Match Center or Article/Story */}
@@ -2219,14 +2220,15 @@ export default function App() {
       </main>
 
       {/* Quiet Desktop Footer */}
-      <footer className="hidden md:block border-t border-[#E6E6EB] dark:border-white/[0.08] bg-white dark:bg-[#111115]">
-        <div className="max-w-7xl mx-auto px-6 py-6 flex items-center justify-between gap-4 text-xs text-[#6A6A79] dark:text-[#9898A8]">
+      <footer className="hidden md:block bg-white/85 dark:bg-[#130608]/95">
+        <div className="h-[1px] w-full ahly-gold-line opacity-60" aria-hidden="true" />
+        <div className="max-w-7xl mx-auto px-6 py-6 flex items-center justify-between gap-4 text-xs text-[#6F5C5E] dark:text-[#B59EA1]">
           <span>{t.footerNote}</span>
           <div className="flex items-center gap-5">
             <button
               type="button"
               onClick={openStoriesInMore}
-              className="hover:text-[#C1121F] transition-colors cursor-pointer"
+              className="hover:text-[#C1121F] dark:hover:text-[#E2C275] transition-colors cursor-pointer"
             >
               {t.storiesTitle}
             </button>
@@ -2240,7 +2242,7 @@ export default function App() {
                 setMoreSection('settings');
                 window.scrollTo({top: 0, behavior: 'smooth'});
               }}
-              className="hover:text-[#C1121F] transition-colors cursor-pointer"
+              className="hover:text-[#C1121F] dark:hover:text-[#E2C275] transition-colors cursor-pointer"
             >
               {t.settingsTitle}
             </button>
@@ -2250,9 +2252,10 @@ export default function App() {
 
       {/* Mobile Bottom Tab Bar */}
       <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white dark:bg-[#121216] border-t border-[#E4E4EB] dark:border-white/[0.09] pb-safe"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-gradient-to-t dark:from-[#150407]/98 dark:to-[#29070C]/95 backdrop-blur-md pb-safe"
         aria-label={t.brand}
       >
+        <div className="h-[1.5px] w-full ahly-gold-line" aria-hidden="true" />
         <div className="grid grid-cols-6 h-[62px] items-center px-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -2262,15 +2265,27 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => navigate(item.id)}
-                className={`h-full min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  active ? 'text-[#C1121F]' : 'text-[#6A6A79] dark:text-[#9A9AAA]'
+                className={`relative h-full min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                  active ? 'text-[#C1121F] dark:text-[#FF8C94]' : 'text-[#735E60] dark:text-[#B49A9D]'
                 }`}
                 aria-current={active ? 'page' : undefined}
               >
-                <Icon className="w-[19px] h-[19px]" />
+                {active && (
+                  <span
+                    className="absolute top-0 inset-x-2.5 h-[2.5px] rounded-b-full bg-gradient-to-r from-[#C1121F] via-[#E2C275] to-[#C1121F]"
+                    aria-hidden="true"
+                  />
+                )}
+                <span
+                  className={`flex items-center justify-center w-9 h-6 rounded-lg transition-colors ${
+                    active ? 'bg-[#C1121F]/12 dark:bg-[#C1121F]/28' : ''
+                  }`}
+                >
+                  <Icon className="w-[18px] h-[18px]" />
+                </span>
                 <span
                   className={`text-[10.5px] sm:text-[11px] leading-none whitespace-nowrap ${
-                    active ? 'font-bold' : 'font-medium'
+                    active ? 'font-bold dark:text-[#FCEEE0]' : 'font-medium'
                   }`}
                 >
                   {item.label}
